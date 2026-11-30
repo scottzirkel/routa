@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
@@ -207,26 +209,19 @@ var dbListJSON bool
 
 func databaseListEntries() ([]serviceListEntry, error) {
 	entries := []serviceListEntry{}
-	mariadbInstances, err := services.InstalledMariaDBInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range mariadbInstances {
-		entries = append(entries, serviceListEntry{Engine: "mariadb", Version: i.Version, Instance: i.Instance, Port: i.Port, Unit: i.Unit, DataDir: i.DataDir})
-	}
-	mysqlInstances, err := services.InstalledMySQLInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range mysqlInstances {
-		entries = append(entries, serviceListEntry{Engine: "mysql", Version: i.Version, Instance: i.Instance, Port: i.Port, Unit: i.Unit, DataDir: i.DataDir})
-	}
-	postgresInstances, err := services.InstalledPostgresInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range postgresInstances {
-		entries = append(entries, serviceListEntry{Engine: "postgres", Version: i.Version, Instance: i.Instance, Port: i.Port, Unit: i.Unit, DataDir: i.DataDir})
+	for _, r := range services.GroupRecipes("db") {
+		instances, err := services.InstalledInstances(r)
+		if err != nil {
+			return nil, err
+		}
+		for _, inst := range instances {
+			label := r.PortLabels()[0]
+			port := services.ConfiguredPort(r, inst, label)
+			if err := services.ValidateTCPPort(r.PortName(label), port); err != nil {
+				return nil, err
+			}
+			entries = append(entries, serviceListEntry{Engine: r.Name, Version: inst.Version, Instance: inst.Name, Port: port, Unit: r.Unit(inst), DataDir: r.DataDir(inst)})
+		}
 	}
 	return entries, nil
 }
@@ -325,25 +320,19 @@ func validateDatabaseTarget(target databaseTarget) error {
 	if target.Instance == "on" {
 		return fmt.Errorf("database instance cannot be %q", target.Instance)
 	}
-	switch target.Engine {
-	case "mariadb":
-		if err := services.ValidateMariaDBVersion(target.Version); err != nil {
-			return err
-		}
-		return services.ValidateMariaDBInstance(target.Instance)
-	case "mysql":
-		if err := services.ValidateMySQLVersion(target.Version); err != nil {
-			return err
-		}
-		return services.ValidateMySQLInstance(target.Instance)
-	case "postgres":
-		if err := services.ValidatePostgresVersion(target.Version); err != nil {
-			return err
-		}
-		return services.ValidatePostgresInstance(target.Instance)
-	default:
-		return fmt.Errorf("unsupported database %q (supported: mariadb, mysql, postgres)", target.Engine)
+	r, err := databaseRecipe(target.Engine)
+	if err != nil {
+		return err
 	}
+	return services.ValidateInstance(r, recipe.Instance{Version: target.Version, Name: target.Instance})
+}
+
+// databaseRecipe is the recipe for a database engine.
+func databaseRecipe(engine string) (*recipe.Recipe, error) {
+	if r, ok := services.FindRecipe(engine); ok && r.Group == "db" {
+		return r, nil
+	}
+	return nil, fmt.Errorf("unsupported database %q (supported: %s)", engine, strings.Join(groupNames("db"), ", "))
 }
 
 func ensureDatabase(cmd *cobra.Command, engine, version, instance, port string) error {
@@ -358,7 +347,11 @@ func ensureDatabase(cmd *cobra.Command, engine, version, instance, port string) 
 	case "postgres":
 		return services.EnsurePostgresInstanceWithPort(version, instance, port)
 	default:
-		return fmt.Errorf("unsupported database %q (supported: mariadb, mysql, postgres)", engine)
+		_, err := databaseRecipe(engine)
+		if err == nil {
+			err = fmt.Errorf("routa cannot set up %s yet", engine)
+		}
+		return err
 	}
 }
 
@@ -427,13 +420,8 @@ func applyDatabaseCredentials(engine, version, instance string, creds services.M
 
 func databasePort(engine, port string) (string, error) {
 	if port == "" {
-		switch engine {
-		case "mariadb":
-			port = services.MariaDBDefaultPort
-		case "mysql":
-			port = services.MySQLDefaultPort
-		case "postgres":
-			port = services.PostgresDefaultPort
+		if r, err := databaseRecipe(engine); err == nil {
+			port = r.Port(recipe.Instance{}, r.PortLabels()[0])
 		}
 	}
 	if err := services.ValidateTCPPort(engine, port); err != nil {
@@ -451,16 +439,11 @@ func databasePortFromCommand(cmd *cobra.Command, args []string, engine, flagPort
 }
 
 func databaseUnitName(engine, version, instance string) string {
-	switch engine {
-	case "mariadb":
-		return services.MariaDBUnitNameForInstance(version, instance)
-	case "mysql":
-		return services.MySQLUnitNameForInstance(version, instance)
-	case "postgres":
-		return services.PostgresUnitNameForInstance(version, instance)
-	default:
+	r, err := databaseRecipe(engine)
+	if err != nil {
 		return ""
 	}
+	return r.Unit(recipe.Instance{Version: version, Name: instance})
 }
 
 func databaseInstanceName(instance string) string {

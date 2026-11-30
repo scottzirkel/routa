@@ -196,11 +196,16 @@ func searchRecipe(engine string) (*recipe.Recipe, error) {
 	if r, ok := services.FindRecipe(engine); ok && r.Group == "search" {
 		return r, nil
 	}
+	return nil, fmt.Errorf("unsupported search engine %q (supported: %s)", engine, strings.Join(groupNames("search"), ", "))
+}
+
+// groupNames are the names of the services in a group, such as "db".
+func groupNames(group string) []string {
 	var names []string
-	for _, r := range services.GroupRecipes("search") {
+	for _, r := range services.GroupRecipes(group) {
 		names = append(names, r.Name)
 	}
-	return nil, fmt.Errorf("unsupported search engine %q (supported: %s)", engine, strings.Join(names, ", "))
+	return names
 }
 
 func searchEngineVersionPortArgs(cmd *cobra.Command, args []string) error {
