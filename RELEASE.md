@@ -110,4 +110,4 @@ The initial release line was reconstructed from the first commits:
 
 ### Next
 
-- None.
+- `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given.

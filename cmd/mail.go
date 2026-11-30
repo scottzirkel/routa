@@ -25,7 +25,7 @@ var mailStartCmd = &cobra.Command{
 	Short: "Write Mailpit unit and start routa-mailpit",
 	Args:  cobra.MaximumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		webPort, smtpPort, err := mailpitPortsFromCommand(cmd, args, mailStartWebPort, mailStartSMTPPort)
+		webPort, smtpPort, err := mailpitPortsFromCommand(cmd, args, mailStartWebPort, mailStartSMTPPort, services.MailpitWebPort, services.MailpitSMTPPort)
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,13 @@ var mailRestartCmd = &cobra.Command{
 	Short: "Rewrite Mailpit unit and restart routa-mailpit",
 	Args:  cobra.MaximumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		webPort, smtpPort, err := mailpitPortsFromCommand(cmd, args, mailRestartWebPort, mailRestartSMTPPort)
+		// A restart keeps the ports Mailpit already uses unless new ones
+		// are given.
+		currentWeb, currentSMTP, err := mailpitConfiguredPorts()
+		if err != nil {
+			return err
+		}
+		webPort, smtpPort, err := mailpitPortsFromCommand(cmd, args, mailRestartWebPort, mailRestartSMTPPort, currentWeb, currentSMTP)
 		if err != nil {
 			return err
 		}
@@ -140,12 +146,17 @@ func mailpitPorts(webPort, smtpPort string) (string, string, error) {
 	return webPort, smtpPort, nil
 }
 
-func mailpitPortsFromCommand(cmd *cobra.Command, args []string, webPort, smtpPort string) (string, string, error) {
+// mailpitPortsFromCommand reads the web and SMTP ports from cmd's flags and
+// "on <port>" args, using the fallbacks for any not given.
+func mailpitPortsFromCommand(cmd *cobra.Command, args []string, webPort, smtpPort, fallbackWeb, fallbackSMTP string) (string, string, error) {
+	if !cmd.Flags().Changed("smtp-port") {
+		smtpPort = fallbackSMTP
+	}
 	_, smtpPort, err := mailpitPorts("", smtpPort)
 	if err != nil {
 		return "", "", err
 	}
-	webPort, err = portFromCommand(cmd, args, "port", webPort, services.MailpitWebPort, "Mailpit web")
+	webPort, err = portFromCommand(cmd, args, "port", webPort, fallbackWeb, "Mailpit web")
 	if err != nil {
 		return "", "", err
 	}

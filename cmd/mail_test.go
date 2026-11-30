@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/services"
 )
@@ -48,13 +50,47 @@ ExecStart=/usr/bin/mailpit --listen 127.0.0.1:8026 --smtp 127.0.0.1:1026 --datab
 }
 
 func TestMailpitPortsFromCommandAcceptsOnAlias(t *testing.T) {
-	webPort, smtpPort, err := mailpitPortsFromCommand(mailStartCmd, []string{"on", "8026"}, "", "1026")
+	setFlag(t, mailStartCmd, "smtp-port", "1026")
+	webPort, smtpPort, err := mailpitPortsFromCommand(mailStartCmd, []string{"on", "8026"}, "", "1026", services.MailpitWebPort, services.MailpitSMTPPort)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if webPort != "8026" || smtpPort != "1026" {
 		t.Fatalf("ports = %q, %q", webPort, smtpPort)
 	}
+}
+
+func TestMailpitPortsFromCommandKeepsFallbacksForPortsNotGiven(t *testing.T) {
+	setFlag(t, mailRestartCmd, "port", "8027")
+	webPort, smtpPort, err := mailpitPortsFromCommand(mailRestartCmd, nil, "8027", "", "8026", "1026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webPort != "8027" || smtpPort != "1026" {
+		t.Fatalf("ports = %q, %q, want 8027 and the saved SMTP port 1026", webPort, smtpPort)
+	}
+
+	webPort, smtpPort, err = mailpitPortsFromCommand(mailStartCmd, nil, "", "", "8026", "1026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webPort != "8026" || smtpPort != "1026" {
+		t.Fatalf("ports with no flags = %q, %q", webPort, smtpPort)
+	}
+}
+
+// setFlag sets one of cmd's flags for the test and clears it afterwards.
+func setFlag(t *testing.T, cmd *cobra.Command, name, value string) {
+	t.Helper()
+	f := cmd.Flags().Lookup(name)
+	old := f.Value.String()
+	if err := cmd.Flags().Set(name, value); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = f.Value.Set(old)
+		f.Changed = false
+	})
 }
 
 func TestMailpitConfiguredPortsReadCustomUnit(t *testing.T) {

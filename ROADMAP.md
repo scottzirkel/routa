@@ -5,7 +5,7 @@ priority, not commitment.
 
 ## Pending release
 
-- None.
+- `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given. Before, it reset any port you did not pass to its default.
 
 ## Released
 

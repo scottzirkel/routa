@@ -941,9 +941,10 @@ routa mail stop
 manager. It writes `routa-mailpit.service`, stores Mailpit's persistent
 database under `~/.local/share/routa/services/mailpit/`, binds the web UI to
 `127.0.0.1:8025`, and binds SMTP to `127.0.0.1:1025` by default. `routa mail
-start`, `restart`, and `status` print both configured listen addresses. `routa
-mail proxy` reads the configured web UI port, so custom `--port` values are
-reflected in the generated `.test` proxy.
+start`, `restart`, and `status` print both configured listen addresses.
+`routa mail restart` keeps the ports Mailpit already uses unless you pass new
+ones. `routa mail proxy` reads the configured web UI port, so custom `--port`
+values are reflected in the generated `.test` proxy.
 
 For project-specific inboxes, use Mailpit tags. Mailpit applies tags from the
 `X-Tags` message header and from plus-addresses such as
