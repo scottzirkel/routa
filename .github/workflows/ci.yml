@@ -49,6 +49,7 @@ jobs:
       - name: Install Caddy and Redis
         run: brew install caddy redis
       - name: Build routa
-        run: go build -o routa .
+        # As releases do: without cgo.
+        run: CGO_ENABLED=0 go build -o routa .
       - name: Smoke test
         run: scripts/macos-smoke.sh ./routa
