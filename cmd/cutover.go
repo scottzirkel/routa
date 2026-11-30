@@ -48,8 +48,12 @@ func runCutover(_ *cobra.Command, _ []string) error {
 		fmt.Println("To revert, run: routa cutover --rollback")
 		return nil
 	case cutover.PhasePartial:
-		fmt.Println("⚠  System is in a partial state (DNS swapped but Caddy still on :8443, or vice versa).")
-		fmt.Println("   Continuing will attempt to complete the cutover.")
+		// Root changes in place with Caddy not yet moved is the normal state
+		// between running the root block and finishing, not a problem.
+		if !cutover.SystemSideApplied() {
+			fmt.Println("⚠  System is in a partial state (DNS swapped but Caddy still on :8443, or vice versa).")
+			fmt.Println("   Continuing will attempt to complete the cutover.")
+		}
 	}
 
 	checks := cutover.Preflight()

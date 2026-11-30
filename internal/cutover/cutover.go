@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/scottzirkel/routa/internal/caddyconf"
+	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/stack"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
@@ -118,14 +119,19 @@ func unitState(unit, label string) Check {
 	}
 }
 
+// hasSites requires at least one site, since Caddy serves HTTPS only for
+// sites and cutover checks that HTTPS answers on the standard port.
 func hasSites() Check {
-	// imported lazily to avoid cycle; just count fragment files.
-	entries, _ := os.ReadDir(os.ExpandEnv("$HOME/.local/share/routa/sites"))
-	return Check{
+	entries, _ := os.ReadDir(paths.SitesDir())
+	c := Check{
 		Name:   "configured sites",
 		OK:     len(entries) > 0,
 		Detail: fmt.Sprintf("%d", len(entries)),
 	}
+	if !c.OK {
+		c.Detail = "none yet; link a project with `routa link` or track a folder with `routa track <dir>`, then run routa cutover again"
+	}
+	return c
 }
 
 // systemd-resolved's *global* Domains= only adds a search/routing domain

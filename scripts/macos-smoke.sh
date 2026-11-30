@@ -96,6 +96,18 @@ answer="$(dig +short @127.0.0.1 -p 1053 smoke.test)"
 step "CA is trusted in the System keychain"
 security verify-cert -c "$root"
 
+step "cutover waits for a site"
+if out="$("$routa" cutover --plan 2>&1)"; then
+	echo "cutover went ahead with no sites: $out" >&2
+	false
+fi
+echo "$out"
+grep -q 'routa link' <<< "$out"
+if grep -q 'partial state' <<< "$out"; then
+	echo "cutover called a fresh install partial" >&2
+	false
+fi
+
 step "static site on :8443"
 mkdir -p "$work/static"
 echo "routa static ok" > "$work/static/index.html"
@@ -113,7 +125,12 @@ redis-cli -p 6379 ping | grep -q PONG
 
 step "cutover onto ports 80 and 443"
 sudo_block "$routa" cutover --plan
-"$routa" cutover
+finish="$("$routa" cutover)"
+echo "$finish"
+if grep -q 'partial state' <<< "$finish"; then
+	echo "finishing cutover after the root block warned of a partial state" >&2
+	false
+fi
 grep -q 'port 1053' /etc/resolver/test
 # No --resolve or port: the system resolver sends *.test to routa through
 # /etc/resolver/test, and pf forwards port 443 to Caddy on 8443.

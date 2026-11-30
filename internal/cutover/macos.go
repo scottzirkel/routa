@@ -154,7 +154,9 @@ func detectMac() Phase {
 	cutoverConfig := routaCaddyfileIsPhaseTwo()
 	caddyUp := portBound("127.0.0.1:8443")
 	switch {
-	case !anySystem && !cutoverConfig && caddyUp:
+	// Before cutover, whether Caddy answers on 8443 depends on there being
+	// sites; preflight checks that, so it does not make this phase partial.
+	case !anySystem && !cutoverConfig:
 		return PhaseOne
 	case system && cutoverConfig && caddyUp && portBound("127.0.0.1:443"):
 		return PhaseTwo

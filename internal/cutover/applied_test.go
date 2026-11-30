@@ -1,6 +1,13 @@
 package cutover
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/scottzirkel/routa/internal/paths"
+)
 
 func TestAllAppliedRequiresEveryMarker(t *testing.T) {
 	tests := []struct {
@@ -40,5 +47,22 @@ func TestAnyAppliedDetectsAnyMarker(t *testing.T) {
 				t.Fatalf("anyApplied() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestHasSitesExplainsHowToAddOne(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	c := hasSites()
+	if c.OK || !strings.Contains(c.Detail, "routa link") || !strings.Contains(c.Detail, "routa track") {
+		t.Fatalf("with no sites: %+v", c)
+	}
+	if err := os.MkdirAll(paths.SitesDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(paths.SitesDir(), "shop.caddy"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := hasSites(); !c.OK || c.Detail != "1" {
+		t.Fatalf("with one site: %+v", c)
 	}
 }
