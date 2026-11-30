@@ -704,6 +704,9 @@ func TestResolveLowercaseNameCollisionUsesLaterDirectoryEntry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if entries, _ := os.ReadDir(parked); len(entries) != 2 {
+		t.Skip("this filesystem ignores case, so App and app are one folder")
+	}
 
 	resolved := (&State{Parked: []string{parked}}).Resolve()
 	if len(resolved) != 1 {

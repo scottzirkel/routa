@@ -1,6 +1,7 @@
 package cutover
 
 import (
+	"encoding/xml"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,17 +26,27 @@ func TestMacResolverIsRouta(t *testing.T) {
 	}
 }
 
-// runMacBlock runs a macOS root block against dir instead of /etc/resolver,
-// with the cache-flush commands stubbed out.
+// runMacBlock runs a macOS root block with its system folders moved under
+// dir (resolver/, pf.anchors/, LaunchDaemons/) and its system commands
+// stubbed out.
 func runMacBlock(t *testing.T, block, dir string) {
 	t.Helper()
 	bin := t.TempDir()
-	for _, name := range []string{"dscacheutil", "killall"} {
+	for _, name := range []string{"dscacheutil", "killall", "chown", "launchctl", "pfctl"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	script := strings.ReplaceAll(block, "/etc/resolver", dir)
+	for _, sub := range []string{"pf.anchors", "LaunchDaemons"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := strings.NewReplacer(
+		"/etc/resolver", filepath.Join(dir, "resolver"),
+		"/etc/pf.anchors", filepath.Join(dir, "pf.anchors"),
+		"/Library/LaunchDaemons", filepath.Join(dir, "LaunchDaemons"),
+	).Replace(block)
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -56,7 +67,8 @@ func readOr(t *testing.T, path string) string {
 }
 
 func TestMacBlocksSetAsideAndRestoreAnotherToolsResolver(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "resolver")
+	root := t.TempDir()
+	dir := filepath.Join(root, "resolver")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +77,7 @@ func TestMacBlocksSetAsideAndRestoreAnotherToolsResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runMacBlock(t, macSudoBlock, dir)
+	runMacBlock(t, macSudoBlock, root)
 	if got := readOr(t, filepath.Join(dir, "test")); !macResolverIsRouta(got) {
 		t.Fatalf("after cutover, resolver = %q, want routa's", got)
 	}
@@ -74,12 +86,12 @@ func TestMacBlocksSetAsideAndRestoreAnotherToolsResolver(t *testing.T) {
 	}
 
 	// Running cutover again must not overwrite the backup with routa's file.
-	runMacBlock(t, macSudoBlock, dir)
+	runMacBlock(t, macSudoBlock, root)
 	if got := readOr(t, filepath.Join(dir, "test.routa-backup")); got != valet {
 		t.Fatalf("backup after second run = %q, want Valet's file", got)
 	}
 
-	runMacBlock(t, macSudoRollbackBlock, dir)
+	runMacBlock(t, macSudoRollbackBlock, root)
 	if got := readOr(t, filepath.Join(dir, "test")); got != valet {
 		t.Fatalf("after rollback, resolver = %q, want Valet's file", got)
 	}
@@ -89,15 +101,51 @@ func TestMacBlocksSetAsideAndRestoreAnotherToolsResolver(t *testing.T) {
 }
 
 func TestMacBlocksWithoutAnotherTool(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "resolver")
+	root := t.TempDir()
+	dir := filepath.Join(root, "resolver")
 
-	runMacBlock(t, macSudoBlock, dir)
+	runMacBlock(t, macSudoBlock, root)
 	if got := readOr(t, filepath.Join(dir, "test")); got != "nameserver 127.0.0.1\nport 1053\n" {
 		t.Fatalf("after cutover, resolver = %q", got)
 	}
 
-	runMacBlock(t, macSudoRollbackBlock, dir)
+	rules := readOr(t, filepath.Join(root, "pf.anchors", "dev.routa"))
+	for _, want := range []string{
+		"rdr pass on lo0 inet proto tcp from any to 127.0.0.1 port 80 -> 127.0.0.1 port 8080\n",
+		"rdr pass on lo0 inet proto tcp from any to 127.0.0.1 port 443 -> 127.0.0.1 port 8443\n",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("pf rules missing %q:\n%s", want, rules)
+		}
+	}
+	plist := readOr(t, filepath.Join(root, "LaunchDaemons", "dev.routa.pf.plist"))
+	var doc struct {
+		XMLName xml.Name `xml:"plist"`
+		Dict    struct {
+			Strings []string `xml:"string"`
+			Array   struct {
+				Strings []string `xml:"string"`
+			} `xml:"array"`
+		} `xml:"dict"`
+	}
+	if err := xml.Unmarshal([]byte(plist), &doc); err != nil {
+		t.Fatalf("daemon plist is not valid XML: %v\n%s", err, plist)
+	}
+	if len(doc.Dict.Strings) == 0 || doc.Dict.Strings[0] != "dev.routa.pf" {
+		t.Fatalf("daemon label = %v", doc.Dict.Strings)
+	}
+	args := doc.Dict.Array.Strings
+	if len(args) != 3 || !strings.Contains(args[2], "pfctl -a "+macPFAnchor+" -f ") || !strings.HasSuffix(args[2], "/pf.anchors/dev.routa && /sbin/pfctl -E") {
+		t.Fatalf("daemon program = %q", args)
+	}
+
+	runMacBlock(t, macSudoRollbackBlock, root)
 	if got := readOr(t, filepath.Join(dir, "test")); got != "<absent>" {
 		t.Fatalf("after rollback, resolver = %q, want it removed", got)
+	}
+	for _, f := range []string{filepath.Join(root, "pf.anchors", "dev.routa"), filepath.Join(root, "LaunchDaemons", "dev.routa.pf.plist")} {
+		if got := readOr(t, f); got != "<absent>" {
+			t.Fatalf("%s should be gone after rollback", f)
+		}
 	}
 }

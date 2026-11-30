@@ -75,7 +75,7 @@ func TestDetectPhase(t *testing.T) {
 }
 
 func TestSudoBlockConfiguresPerLinkRouting(t *testing.T) {
-	block := SudoBlock()
+	block := sudoBlock
 	for _, want := range []string{
 		"found_network=0",
 		"routa cutover needs at least one /etc/systemd/network/*.network file",
@@ -91,7 +91,7 @@ func TestSudoBlockConfiguresPerLinkRouting(t *testing.T) {
 }
 
 func TestSudoBlockChecksNetworkFilesBeforeMutatingSystem(t *testing.T) {
-	block := SudoBlock()
+	block := sudoBlock
 	guard := strings.Index(block, "routa cutover needs at least one /etc/systemd/network/*.network file")
 	sysctl := strings.Index(block, "echo 'net.ipv4.ip_unprivileged_port_start=80'")
 	resolv := strings.Index(block, "rm -f /etc/resolv.conf")
@@ -104,7 +104,7 @@ func TestSudoBlockChecksNetworkFilesBeforeMutatingSystem(t *testing.T) {
 }
 
 func TestRollbackBlockRemovesRoutaRouting(t *testing.T) {
-	block := SudoRollbackBlock()
+	block := sudoRollbackBlock
 	for _, want := range []string{
 		`rm -f "$d/routa.conf"`,
 		"rm -f /etc/systemd/resolved.conf.d/routa.conf",
@@ -119,7 +119,7 @@ func TestRollbackBlockRemovesRoutaRouting(t *testing.T) {
 }
 
 func TestRollbackBlockRestoresResolverBeforeSysctl(t *testing.T) {
-	block := SudoRollbackBlock()
+	block := sudoRollbackBlock
 	resolv := strings.Index(block, "rm -f /etc/resolv.conf")
 	sysctl := strings.Index(block, "rm -f /etc/sysctl.d/50-routa.conf")
 	if resolv == -1 || sysctl == -1 {

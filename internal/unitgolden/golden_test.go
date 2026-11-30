@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -26,6 +27,11 @@ const (
 )
 
 func TestGoldenUnits(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		// Programs such as Caddy live in different places on other systems.
+		// Linux CI checks these copies, plists included.
+		t.Skip("golden copies are rendered with Linux program paths")
+	}
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))

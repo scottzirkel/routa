@@ -150,7 +150,7 @@ func currentCaddyfileUsesStandardHTTPSPort() bool {
 	if err != nil {
 		return cutover.Detect() == cutover.PhaseTwo
 	}
-	return regexp.MustCompile(`(?m)^\s*https_port\s+443\s*$`).Match(data)
+	return caddyconf.IsPhaseTwo(data)
 }
 
 func phpSpecFromUnit(unit string) (string, bool) {
@@ -487,7 +487,7 @@ func collectDoctorReport(withProbes bool) (doctorReport, error) {
 	routaDNSOK := portBound("127.0.0.1:1053")
 	report.Network = doctorNetwork{
 		CaddyAdmin: doctorEndpoint{Name: "caddy admin", OK: caddyAdminOK, Detail: "127.0.0.1:2019 (" + upDown(caddyAdminOK) + ")"},
-		CaddyHTTPS: doctorEndpoint{Name: "caddy https", OK: std || alt, Detail: caddyAddrLabel(std, alt, caddyActive)},
+		CaddyHTTPS: doctorEndpoint{Name: "caddy https", OK: std || alt, Detail: caddyHTTPSLabel(std, alt, caddyActive)},
 		RoutaDNS:   doctorEndpoint{Name: "routa-dns", OK: routaDNSOK, Detail: "127.0.0.1:1053 (" + upDown(routaDNSOK) + ")"},
 	}
 
@@ -935,6 +935,15 @@ func upDown(ok bool) string {
 		return "up"
 	}
 	return "down"
+}
+
+// caddyHTTPSLabel describes where Caddy serves HTTPS. On a Mac after cutover,
+// pf forwards 443 to Caddy on 8443, so both answer and that is expected.
+func caddyHTTPSLabel(std, alt, caddyActive bool) string {
+	if runtime.GOOS == "darwin" && std && alt && caddyActive && cutover.MacPortForwardApplied() {
+		return "127.0.0.1:443 → 127.0.0.1:8443  (standard HTTPS, forwarded by pf)"
+	}
+	return caddyAddrLabel(std, alt, caddyActive)
 }
 
 func caddyAddrLabel(std, alt bool, caddyActive bool) string {

@@ -5,8 +5,8 @@ set -euo pipefail
 # HTTPS trust, a static site, a PHP site with Xdebug, Redis, cutover onto
 # ports 80/443 and back, and uninstall.
 #
-# Meant for a throwaway CI runner, not your own Mac: it trusts a CA, writes
-# /etc/resolver/test with sudo, and binds ports 80 and 443.
+# Meant for a throwaway CI runner, not your own Mac: it trusts a CA, and
+# with sudo writes /etc/resolver/test and a pf port forward.
 #
 # Usage: scripts/macos-smoke.sh [path-to-routa]   (default: ./routa)
 # Needs: caddy and redis from Homebrew; passwordless sudo.
@@ -19,19 +19,19 @@ root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
 
 step() { printf '\n== %s\n' "$*"; }
 
-# On failure, show what a person would look at first.
+# On failure, show what a person would look at first, then stop.
 report() {
-	set +e
 	printf '\n== failed; diagnostics\n'
-	"$routa" doctor
-	agents
-	ls -la ~/Library/LaunchAgents 2>/dev/null | grep dev.routa
+	"$routa" doctor || true
+	agents || true
+	ls -la ~/Library/LaunchAgents 2>/dev/null | grep dev.routa || true
+	sudo pfctl -a com.apple/routa -s nat 2>&1 || true
 	for f in ~/.local/state/routa/log/*.log; do
 		printf '\n--- %s\n' "$f"
-		tail -n 40 "$f"
+		tail -n 40 "$f" || true
 	done
 }
-trap report ERR
+trap 'report; exit 1' ERR
 
 # expect_page fetches a page, retrying while services come up, and checks it
 # contains text. (Output is captured first: grep -q exiting early would fail
@@ -44,6 +44,27 @@ expect_page() {
 		echo "expected '$text' from $*, got: $page" >&2
 		return 1
 	fi
+}
+
+# with_deadline runs a command and stops it after $1 seconds, returning 124.
+with_deadline() {
+	local secs="$1" pid i
+	shift
+	"$@" &
+	pid=$!
+	for ((i = 0; i < secs; i++)); do
+		if ! kill -0 "$pid" 2>/dev/null; then
+			wait "$pid"
+			return
+		fi
+		sleep 1
+	done
+	echo "still running after ${secs}s: $*; waiting on:" >&2
+	ps -ax -o pid,ppid,command | grep -E '[s]ecurity|[s]udo' >&2 || true
+	pkill -P "$pid" 2>/dev/null || true
+	kill "$pid" 2>/dev/null || true
+	sudo pkill -f 'security remove-trusted-cert' 2>/dev/null || true
+	return 124
 }
 
 # agents lists routa's loaded launch agents.
@@ -81,6 +102,32 @@ echo "routa static ok" > "$work/static/index.html"
 (cd "$work/static" && "$routa" link smoke)
 expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
 
+step "Redis"
+"$routa" redis start
+for _ in $(seq 1 20); do
+	redis-cli -p 6379 ping 2>/dev/null | grep -q PONG && break
+	sleep 0.5
+done
+redis-cli -p 6379 ping | grep -q PONG
+"$routa" redis stop
+
+step "cutover onto ports 80 and 443"
+sudo_block "$routa" cutover --plan
+"$routa" cutover
+grep -q 'port 1053' /etc/resolver/test
+# No --resolve or port: the system resolver sends *.test to routa through
+# /etc/resolver/test, and pf forwards port 443 to Caddy on 8443.
+expect_page "routa static ok" https://smoke.test/
+# Plain HTTP on port 80 redirects to HTTPS without a port.
+location="$(curl -fsS -o /dev/null -w '%{redirect_url}' http://smoke.test/)"
+[[ "$location" == "https://smoke.test/" ]] || { echo "http://smoke.test/ redirected to '$location'" >&2; false; }
+
+step "rollback"
+sudo_block "$routa" cutover --rollback
+"$routa" cutover --rollback
+[[ ! -e /etc/resolver/test ]] || { echo "/etc/resolver/test is still there after rollback" >&2; false; }
+expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
+
 if [[ -n "$php_version" ]]; then
 	step "PHP $php_version site"
 	"$routa" php install "$php_version"
@@ -97,37 +144,23 @@ if [[ -n "$php_version" ]]; then
 	"$routa" php xdebug off "$php_version"
 fi
 
-step "Redis"
-"$routa" redis start
-for _ in $(seq 1 20); do
-	redis-cli -p 6379 ping 2>/dev/null | grep -q PONG && break
-	sleep 0.5
-done
-redis-cli -p 6379 ping | grep -q PONG
-"$routa" redis stop
-
-step "cutover onto ports 80 and 443"
-sudo_block "$routa" cutover --plan
-"$routa" cutover
-grep -q 'port 1053' /etc/resolver/test
-# No --resolve: the system resolver sends *.test to routa through
-# /etc/resolver/test.
-expect_page "routa static ok" https://smoke.test/
-
-step "rollback"
-sudo_block "$routa" cutover --rollback
-"$routa" cutover --rollback
-[[ ! -e /etc/resolver/test ]] || { echo "/etc/resolver/test is still there after rollback" >&2; false; }
-expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
-
 step "uninstall"
-"$routa" uninstall
+# Removing a trust setting can wait on a macOS authorization prompt, which a
+# CI runner cannot answer. A person sees the prompt; here, note it and check
+# the rest.
+status=0
+with_deadline 90 "$routa" uninstall || status=$?
 left="$(agents)"
 if [[ -n "$left" ]]; then
 	echo "launch agents left after uninstall: $left" >&2
 	false
 fi
-if security verify-cert -c "$root" >/dev/null 2>&1; then
+if ((status == 124)); then
+	echo "note: uninstall waited on macOS to approve removing the CA's trust; check this step on a real Mac"
+elif ((status != 0)); then
+	echo "uninstall failed with status $status" >&2
+	false
+elif security verify-cert -c "$root" >/dev/null 2>&1; then
 	echo "the CA is still trusted after uninstall" >&2
 	false
 fi

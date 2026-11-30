@@ -42,8 +42,8 @@ func TestSpecsRenderDNSAndCaddyUnits(t *testing.T) {
 	for _, want := range []string{
 		"Description=routa Caddy reverse proxy",
 		"After=network.target routa-dns.service",
-		"ExecStart=/usr/bin/caddy run --config " + filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa", "Caddyfile") + " --adapter caddyfile",
-		"ExecReload=/usr/bin/caddy reload --config " + filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa", "Caddyfile") + " --adapter caddyfile --force",
+		"ExecStart=" + caddyBin() + " run --config " + filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa", "Caddyfile") + " --adapter caddyfile",
+		"ExecReload=" + caddyBin() + " reload --config " + filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa", "Caddyfile") + " --adapter caddyfile --force",
 		"LimitNOFILE=1048576",
 	} {
 		if !strings.Contains(caddy, want) {

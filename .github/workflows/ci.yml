@@ -20,6 +20,7 @@ jobs:
         runner: [ubuntu-latest, macos-15]
     name: go test (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -31,6 +32,7 @@ jobs:
   macos-smoke:
     name: macOS smoke test
     runs-on: macos-15
+    timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"

@@ -227,7 +227,7 @@ func SudoRollbackBlock() string {
 // SystemSideApplied reports whether the root-side changes are all in place.
 func SystemSideApplied() bool {
 	if runtime.GOOS == "darwin" {
-		return MacResolverApplied()
+		return MacResolverApplied() && MacPortForwardApplied()
 	}
 	return allApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
 }
@@ -235,7 +235,7 @@ func SystemSideApplied() bool {
 // SystemSideStillApplied reports whether any root-side change is left.
 func SystemSideStillApplied() bool {
 	if runtime.GOOS == "darwin" {
-		return MacResolverApplied() || fileExists(MacResolverBackup)
+		return MacResolverApplied() || fileExists(MacResolverBackup) || fileExists(MacPFRules) || fileExists(MacPFDaemon)
 	}
 	return anyApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
 }
@@ -265,7 +265,7 @@ func SwapToPhaseTwo() error {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if runtime.GOOS == "darwin" {
-		return fmt.Errorf("routa-caddy didn't bind :443 within 10s — check `routa logs` and `routa doctor`")
+		return fmt.Errorf("routa-caddy is not reachable on :443 within 10s — check `routa doctor`, and that the port forward is loaded: `sudo pfctl -a %s -s nat`", macPFAnchor)
 	}
 	return fmt.Errorf("routa-caddy didn't bind :443 within 10s — check `systemctl --user status routa-caddy`")
 }

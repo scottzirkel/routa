@@ -5,14 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"text/template"
 
 	"github.com/scottzirkel/routa/internal/paths"
 )
 
-const rootTmpl = `{
+const rootTmpl = `{{if .Forwarded}}` + forwardedMarker + `
+{{end}}{
 	http_port  {{.HTTPPort}}
 	https_port {{.HTTPSPort}}
+{{- if .Forwarded}}
+	auto_https disable_redirects
+{{- end}}
 	admin      127.0.0.1:{{.AdminPort}}
 	pki {
 		ca local {
@@ -30,13 +36,28 @@ const rootTmpl = `{
 }
 
 import {{.SitesDir}}/*.caddy
+{{- if .Forwarded}}
+
+# Send plain HTTP to HTTPS on the standard port, which pf forwards to Caddy.
+http:// {
+	bind 127.0.0.1
+	redir https://{host}{uri} permanent
+}
+{{- end}}
 `
+
+// forwardedMarker opens a Caddyfile whose standard ports reach Caddy through
+// a forward, so routa can tell it is the cutover config.
+const forwardedMarker = "# routa: ports 80 and 443 are forwarded here by pf"
 
 type RootConfig struct {
 	HTTPPort             int
 	HTTPSPort            int
 	AdminPort            int
 	IntermediateLifetime string
+	// Forwarded means ports 80 and 443 reach Caddy's own ports through a
+	// forward (macOS's pf), so HTTP redirects to HTTPS without a port.
+	Forwarded bool
 }
 
 // PhaseOne is the alternate-port config.
@@ -44,9 +65,23 @@ func PhaseOne() RootConfig {
 	return RootConfig{HTTPPort: 8080, HTTPSPort: 8443, AdminPort: 2019, IntermediateLifetime: "730d"}
 }
 
-// PhaseTwo is the post-cutover config: standard ports.
+// PhaseTwo is the post-cutover config: standard ports. On macOS a user
+// cannot bind ports 80 and 443 on 127.0.0.1, so Caddy keeps the alternate
+// ports and pf forwards the standard ones to it.
 func PhaseTwo() RootConfig {
+	if runtime.GOOS == "darwin" {
+		cfg := PhaseOne()
+		cfg.Forwarded = true
+		return cfg
+	}
 	return RootConfig{HTTPPort: 80, HTTPSPort: 443, AdminPort: 2019, IntermediateLifetime: "730d"}
+}
+
+var standardHTTPSPortRE = regexp.MustCompile(`(?m)^\s*https_port\s+443\s*$`)
+
+// IsPhaseTwo reports whether Caddyfile content is the post-cutover config.
+func IsPhaseTwo(content []byte) bool {
+	return standardHTTPSPortRE.Match(content) || regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(forwardedMarker)+`$`).Match(content)
 }
 
 // Path returns the Caddyfile path used by the systemd unit.
