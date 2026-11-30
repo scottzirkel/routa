@@ -4,7 +4,6 @@ package services
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,17 +20,6 @@ type Definition struct {
 	DataDir     string
 	Spec        func(binary string) (supervisor.Spec, error)
 	WriteConfig func() error
-}
-
-func Ensure(def Definition) error {
-	bin, err := exec.LookPath(def.BinaryName)
-	if err != nil {
-		return fmt.Errorf("missing required command %q. Install it with your system package manager", def.BinaryName)
-	}
-	if err := WriteFiles(def, bin); err != nil {
-		return err
-	}
-	return supervisor.DaemonReload()
 }
 
 func WriteFiles(def Definition, bin string) error {

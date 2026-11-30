@@ -14,23 +14,6 @@ const (
 	MailpitSMTPPort = "1025"
 )
 
-func Mailpit() Definition {
-	return MailpitWithPorts(MailpitWebPort, MailpitSMTPPort)
-}
-
-func MailpitWithPorts(webPort, smtpPort string) Definition {
-	return Definition{
-		Name:       "mailpit",
-		UnitName:   MailpitUnitName,
-		BinaryName: "mailpit",
-		DataDir:    MailpitDataDir(),
-		Spec: func(binary string) (supervisor.Spec, error) {
-			return MailpitUnitSpecWithPorts(binary, webPort, smtpPort)
-		},
-		WriteConfig: EnsureMailpitDataDir,
-	}
-}
-
 func mailpitRecipe() *recipe.Recipe { return recipe.MustBuiltin("mailpit") }
 
 func MailpitWebAddr() string {
@@ -70,6 +53,7 @@ func MailpitUnitSpecWithPorts(binary, webPort, smtpPort string) (supervisor.Spec
 	return recipeSpec("mailpit", recipe.Instance{Binary: binary, Ports: map[string]string{"web": webPort, "smtp": smtpPort}})
 }
 
-func EnsureMailpitDataDir() error {
-	return ensureDir(MailpitDataDir())
+// EnsureMailpit gets Mailpit ready to start on its web and SMTP ports.
+func EnsureMailpit(webPort, smtpPort string) error {
+	return EnsureInstance(mailpitRecipe(), recipe.Instance{Ports: map[string]string{"web": webPort, "smtp": smtpPort}})
 }

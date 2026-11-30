@@ -34,7 +34,7 @@ var redisStartCmd = &cobra.Command{
 		if redisPortBound(port) && (!active || port != currentPort) {
 			return redisPortConflictError(port)
 		}
-		if err := services.Ensure(services.RedisWithPort(port)); err != nil {
+		if err := services.EnsureRedis(port); err != nil {
 			return err
 		}
 		_ = supervisor.ResetFailed(services.RedisUnitName)
@@ -82,7 +82,7 @@ var redisRestartCmd = &cobra.Command{
 		if redisPortBound(port) && port != currentPort {
 			return redisPortConflictError(port)
 		}
-		if err := services.Ensure(services.RedisWithPort(port)); err != nil {
+		if err := services.EnsureRedis(port); err != nil {
 			return err
 		}
 		if err := supervisor.Restart(services.RedisUnitName); err != nil {

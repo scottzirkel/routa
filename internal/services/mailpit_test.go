@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/scottzirkel/routa/internal/recipe"
 )
 
 func TestRenderMailpitUnit(t *testing.T) {
@@ -31,7 +33,7 @@ func TestWriteFilesCreatesMailpitUnitAndDataDir(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	if err := WriteFiles(Mailpit(), "/usr/bin/mailpit"); err != nil {
+	if err := WriteInstanceFiles(mailpitRecipe(), recipe.Instance{Binary: "/usr/bin/mailpit"}); err != nil {
 		t.Fatal(err)
 	}
 

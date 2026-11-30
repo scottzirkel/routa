@@ -3,11 +3,9 @@ package services
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
@@ -30,22 +28,6 @@ const RedisDatabases = 64
 const redisDefaultDatabases = 16
 
 func redisRecipe() *recipe.Recipe { return recipe.MustBuiltin("redis") }
-
-func Redis() Definition {
-	return RedisWithPort(RedisDefaultPort)
-}
-
-func RedisWithPort(port string) Definition {
-	return Definition{
-		Name:        "redis",
-		UnitName:    RedisUnitName,
-		BinaryName:  RedisBinaryName,
-		ConfigPath:  RedisConfigPath(),
-		DataDir:     RedisDataDir(),
-		Spec:        RedisUnitSpec,
-		WriteConfig: func() error { return WriteRedisConfigWithPort(port) },
-	}
-}
 
 func RedisAddr(port string) string {
 	return redisBindHostIPv4 + ":" + port
@@ -86,28 +68,9 @@ func RenderRedisConfigWithPort(port string) (string, error) {
 	return recipeFile("redis", "config", recipe.Instance{Ports: map[string]string{"main": port}})
 }
 
-func WriteRedisConfig() error {
-	return WriteRedisConfigWithPort(RedisDefaultPort)
-}
-
-func WriteRedisConfigWithPort(port string) error {
-	if err := ValidateRedisPort(port); err != nil {
-		return err
-	}
-	if err := ensureDir(RedisDataDir()); err != nil {
-		return err
-	}
-	if err := ensureDir(filepath.Dir(RedisConfigPath())); err != nil {
-		return err
-	}
-	if err := ensureDir(paths.RunDir()); err != nil {
-		return err
-	}
-	content, err := RenderRedisConfigWithPort(port)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(RedisConfigPath(), []byte(content), 0o644)
+// EnsureRedis gets Redis ready to start on port.
+func EnsureRedis(port string) error {
+	return EnsureInstance(redisRecipe(), recipe.Instance{Ports: map[string]string{"main": port}})
 }
 
 func RedisConfiguredPort() (string, error) {

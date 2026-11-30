@@ -89,7 +89,7 @@ func TestVersionedCommandMatchesLiteralReleaseLabel(t *testing.T) {
 	lookPath := fakeLookPath(map[string]string{"minio": "/usr/bin/minio"})
 	output := fakeCommandOutput(map[string]string{"/usr/bin/minio": "minio version RELEASE.2026-05-01T00-00-00Z"})
 
-	got, err := findMinIOBinaryWith("RELEASE.2026-05-01T00-00-00Z", lookPath, output)
+	got, err := findBinaryWith(minIORecipe(), "RELEASE.2026-05-01T00-00-00Z", lookPath, output)
 	if err != nil {
 		t.Fatal(err)
 	}

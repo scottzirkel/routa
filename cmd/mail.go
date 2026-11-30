@@ -34,7 +34,7 @@ var mailStartCmd = &cobra.Command{
 				return portInUseError(localhostAddr(port), label)
 			}
 		}
-		if err := services.Ensure(services.MailpitWithPorts(webPort, smtpPort)); err != nil {
+		if err := services.EnsureMailpit(webPort, smtpPort); err != nil {
 			return err
 		}
 		if err := supervisor.EnableNow(services.MailpitUnitName); err != nil {
@@ -72,7 +72,7 @@ var mailRestartCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if err := services.Ensure(services.MailpitWithPorts(webPort, smtpPort)); err != nil {
+		if err := services.EnsureMailpit(webPort, smtpPort); err != nil {
 			return err
 		}
 		if err := supervisor.Restart(services.MailpitUnitName); err != nil {

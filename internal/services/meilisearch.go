@@ -2,9 +2,7 @@ package services
 
 import (
 	"fmt"
-	"os/exec"
 
-	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
@@ -58,60 +56,8 @@ func MeilisearchUnitSpecWithPort(version, binary, port string) (supervisor.Spec,
 	return recipeSpec("meilisearch", recipe.Instance{Version: version, Binary: binary, Ports: map[string]string{"api": port}})
 }
 
-func WriteMeilisearchFiles(version, binary string) error {
-	return WriteMeilisearchFilesWithPort(version, binary, MeilisearchDefaultPort)
-}
-
-func WriteMeilisearchFilesWithPort(version, binary, port string) error {
-	if err := ValidateMeilisearchVersion(version); err != nil {
-		return err
-	}
-	if err := ValidateTCPPort("Meilisearch", port); err != nil {
-		return err
-	}
-	for _, dir := range []string{
-		MeilisearchDataDir(version),
-		paths.LogDir(),
-	} {
-		if err := ensureDir(dir); err != nil {
-			return err
-		}
-	}
-	spec, err := MeilisearchUnitSpecWithPort(version, binary, port)
-	if err != nil {
-		return err
-	}
-	return supervisor.Write(spec)
-}
-
-func EnsureMeilisearch(version string) error {
-	return EnsureMeilisearchWithPort(version, MeilisearchDefaultPort)
-}
-
 func EnsureMeilisearchWithPort(version, port string) error {
-	bin, err := FindMeilisearchBinary(version)
-	if err != nil {
-		return err
-	}
-	if err := WriteMeilisearchFilesWithPort(version, bin, port); err != nil {
-		return err
-	}
-	return supervisor.DaemonReload()
-}
-
-func FindMeilisearchBinary(version string) (string, error) {
-	return findMeilisearchBinaryWith(version, exec.LookPath, commandOutput)
-}
-
-func findMeilisearchBinaryWith(version string, lookPath lookPathFunc, output commandOutputFunc) (string, error) {
-	if err := ValidateMeilisearchVersion(version); err != nil {
-		return "", err
-	}
-	return versionedCommand("Meilisearch binary", version, meilisearchBinaryCandidates(version), []string{"--version"}, lookPath, output)
-}
-
-func meilisearchBinaryCandidates(version string) []string {
-	return meilisearchRecipe().Candidates(version)
+	return EnsureInstance(meilisearchRecipe(), recipe.Instance{Version: version, Ports: map[string]string{"api": port}})
 }
 
 func InstalledMeilisearchInstances() ([]MeilisearchInstance, error) {

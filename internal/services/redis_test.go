@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/scottzirkel/routa/internal/recipe"
 )
 
 func TestRenderRedisUnit(t *testing.T) {
@@ -86,9 +88,7 @@ func TestEnsureWithBinaryWritesRedisFiles(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	def := Redis()
-	def.WriteConfig = WriteRedisConfig
-	if err := WriteFiles(def, "/usr/bin/redis-server"); err != nil {
+	if err := WriteInstanceFiles(redisRecipe(), recipe.Instance{Binary: "/usr/bin/redis-server"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,7 +109,7 @@ func TestRedisConfigOffersDatabasesForWorkspaces(t *testing.T) {
 	if got := RedisDatabaseCount("6380"); got != 16 {
 		t.Fatalf("without a routa config: %d databases, want Redis's default 16", got)
 	}
-	if err := WriteRedisConfigWithPort("6380"); err != nil {
+	if err := WriteInstanceFiles(redisRecipe(), recipe.Instance{Binary: "/usr/bin/redis-server", Ports: map[string]string{"main": "6380"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := RedisDatabaseCount("6380"); got != RedisDatabases {
