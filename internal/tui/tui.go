@@ -23,6 +23,7 @@ import (
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
+	"github.com/scottzirkel/routa/internal/stack"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -303,15 +304,10 @@ func healthCmd() tea.Cmd {
 func collectHealth() healthState {
 	return healthState{
 		dnsOK:   portBound("127.0.0.1:1053"),
-		caddyOK: systemdUserActive("routa-caddy.service"),
+		caddyOK: supervisor.IsActive(stack.CaddyUnit),
 		httpsOK: portBound("127.0.0.1:443") || portBound(":443"),
 		altOK:   portBound("127.0.0.1:8443") || portBound(":8443"),
 	}
-}
-
-func systemdUserActive(unit string) bool {
-	out, _ := exec.Command("systemctl", "--user", "is-active", unit).Output()
-	return strings.TrimSpace(string(out)) == "active"
 }
 
 func servicesCmd() tea.Cmd {
@@ -329,7 +325,7 @@ func collectOptionalServices() ([]optionalService, error) {
 			Unit:    unit,
 			Ports:   ports,
 			DataDir: dataDir,
-			Active:  systemdUserActive(unit),
+			Active:  supervisor.IsActive(unit),
 		})
 	}
 
@@ -402,12 +398,7 @@ func collectOptionalServices() ([]optionalService, error) {
 }
 
 func serviceExists(unit, dataDir, configPath string) bool {
-	for _, path := range []string{
-		filepath.Join(paths.SystemdUserDir(), unit),
-		filepath.Join(paths.SystemdUserDir(), "default.target.wants", unit),
-		dataDir,
-		configPath,
-	} {
+	for _, path := range append(supervisor.DefinitionPaths(unit), dataDir, configPath) {
 		if path == "" {
 			continue
 		}
@@ -451,20 +442,13 @@ func configPort(path, fallback string) string {
 }
 
 func unitFlagPort(unit, flag, fallback string) string {
-	data, err := os.ReadFile(filepath.Join(paths.SystemdUserDir(), unit))
+	args, err := supervisor.ExecArgs(unit)
 	if err != nil {
 		return fallback
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ExecStart=") {
-			continue
-		}
-		fields := strings.Fields(strings.TrimPrefix(line, "ExecStart="))
-		for i := 0; i < len(fields)-1; i++ {
-			if fields[i] == flag {
-				return portFromAddr(fields[i+1], fallback)
-			}
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			return portFromAddr(args[i+1], fallback)
 		}
 	}
 	return fallback

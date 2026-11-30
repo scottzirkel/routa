@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
+	"github.com/scottzirkel/routa/internal/stack"
 	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/tui"
 )
@@ -340,7 +340,7 @@ var logsCmd = &cobra.Command{
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(_ *cobra.Command, args []string) error {
 		if len(args) == 0 {
-			c := exec.Command("journalctl", "--user", "-fu", "routa-caddy.service", "-u", "routa-dns.service", "-n", fmt.Sprintf("%d", logsLines))
+			c := supervisor.LogsCmd([]string{stack.CaddyUnit, stack.DNSUnit}, logsLines, true)
 			c.Stdout = os.Stdout
 			c.Stderr = os.Stderr
 			c.Stdin = os.Stdin
@@ -464,7 +464,7 @@ func collectDoctorReport(withProbes bool) (doctorReport, error) {
 		optional[unit] = true
 	}
 	for _, u := range units {
-		service := doctorServiceStatus(u, systemctlUserIsActive)
+		service := doctorServiceStatus(u, supervisor.ActiveState)
 		if optional[u] {
 			service.Detail = optionalServiceDoctorDetail(u, service.OK, service.Status)
 		}
@@ -529,9 +529,8 @@ func collectDoctorReport(withProbes bool) (doctorReport, error) {
 	return report, nil
 }
 
-func doctorServiceStatus(unit string, isActive func(string) ([]byte, error)) doctorService {
-	out, err := isActive(unit)
-	state := strings.TrimSpace(string(out))
+func doctorServiceStatus(unit string, activeState func(string) (string, error)) doctorService {
+	state, err := activeState(unit)
 	if state == "" && err != nil {
 		state = err.Error()
 	}
@@ -570,7 +569,7 @@ var (
 
 func optionalServiceDoctorDetail(unit string, active bool, status string) string {
 	spec, details := optionalServiceDoctorSpecForUnit(unit)
-	if detail := serviceRestartLoopDetail(unit, active, systemctlUserProperty); detail != "" {
+	if detail := serviceRestartLoopDetail(unit, active, unitRestarts); detail != "" {
 		details = append(details, detail)
 	}
 	if !active {
@@ -599,14 +598,14 @@ func optionalServiceDoctorDetail(unit string, active bool, status string) string
 }
 
 func optionalServiceDoctorSpecForUnit(unit string) (optionalServiceDoctorSpec, []string) {
-	content, err := readRoutaUnit(unit)
+	execArgs, err := supervisor.ExecArgs(unit)
 	details := []string{}
 	if err != nil {
 		details = append(details, "could not read unit file: "+err.Error())
 	}
 	spec := optionalServiceDoctorSpec{
 		Kind:   optionalServiceKind(unit),
-		Binary: execStartBinary(content),
+		Binary: supervisor.ExecProgram(unit),
 	}
 
 	addPort := func(label, port string) {
@@ -624,7 +623,7 @@ func optionalServiceDoctorSpecForUnit(unit string) (optionalServiceDoctorSpec, [
 		addPort(label, port)
 	}
 	addUnitFlagPort := func(label, flag, fallback string) {
-		addPort(label, routaUnitFlagPort(content, flag, fallback))
+		addPort(label, execFlagPort(execArgs, flag, fallback))
 	}
 
 	switch {
@@ -730,12 +729,8 @@ func databaseRepairCommand(spec optionalServiceDoctorSpec) string {
 // serviceRestartLoopDetail flags a unit systemd has restarted repeatedly, the
 // symptom of a server that fails the same way on every start. The count resets
 // when the unit is started by hand, so it describes the current run.
-func serviceRestartLoopDetail(unit string, active bool, show func(unit, property string) ([]byte, error)) string {
-	out, err := show(unit, "NRestarts")
-	if err != nil {
-		return ""
-	}
-	restarts, err := strconv.Atoi(strings.TrimSpace(string(out)))
+func serviceRestartLoopDetail(unit string, active bool, restartCount func(unit string) (int, error)) string {
+	restarts, err := restartCount(unit)
 	if err != nil || restarts < doctorRestartLoopThreshold {
 		return ""
 	}
@@ -745,36 +740,17 @@ func serviceRestartLoopDetail(unit string, active bool, show func(unit, property
 	return fmt.Sprintf("systemd has restarted this unit %d times; it is failing on every start", restarts)
 }
 
-func readRoutaUnit(unit string) (string, error) {
-	for _, path := range []string{
-		filepath.Join(paths.SystemdUserDir(), unit),
-		filepath.Join(paths.SystemdUserDir(), "default.target.wants", unit),
-	} {
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return string(data), nil
-		}
-		if !os.IsNotExist(err) {
-			return "", err
-		}
+// unitRestarts is how many times the service manager restarted unit since
+// it was last started by hand.
+func unitRestarts(unit string) (int, error) {
+	states, err := supervisor.States(unit)
+	if err != nil {
+		return 0, err
 	}
-	return "", os.ErrNotExist
-}
-
-func execStartBinary(content string) string {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ExecStart=") {
-			continue
-		}
-		fields := strings.Fields(strings.TrimPrefix(line, "ExecStart="))
-		if len(fields) == 0 {
-			return ""
-		}
-		binary := strings.Trim(fields[0], `"'`)
-		return strings.TrimLeft(binary, "-+!@")
+	if len(states) == 0 {
+		return 0, fmt.Errorf("no state for %s", unit)
 	}
-	return ""
+	return states[0].NRestarts, nil
 }
 
 func optionalServiceBinaryDetail(spec optionalServiceDoctorSpec) string {
@@ -890,17 +866,12 @@ func doctorConfigPort(path, fallback string) (string, error) {
 	return fallback, fmt.Errorf("port not found in %s", path)
 }
 
-func routaUnitFlagPort(content, flag, fallback string) string {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ExecStart=") {
-			continue
-		}
-		fields := strings.Fields(strings.TrimPrefix(line, "ExecStart="))
-		for i := 0; i < len(fields)-1; i++ {
-			if fields[i] == flag {
-				return portFromAddr(fields[i+1], fallback)
-			}
+// execFlagPort is the port in the value after flag in a saved command
+// line, or fallback when the flag is not there.
+func execFlagPort(args []string, flag, fallback string) string {
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			return portFromAddr(args[i+1], fallback)
 		}
 	}
 	return fallback
@@ -927,14 +898,6 @@ func serviceActive(services []doctorService, name string) bool {
 		}
 	}
 	return false
-}
-
-func systemctlUserIsActive(unit string) ([]byte, error) {
-	return exec.Command("systemctl", "--user", "is-active", unit).CombinedOutput()
-}
-
-func systemctlUserProperty(unit, property string) ([]byte, error) {
-	return exec.Command("systemctl", "--user", "show", "-p", property, "--value", unit).Output()
 }
 
 func renderDoctorText(cmd *cobra.Command, report doctorReport) error {
@@ -1018,37 +981,37 @@ func runningPHPUnits() []string {
 func installedOptionalServiceUnits() []string {
 	var out []string
 	for _, unit := range []string{services.RedisUnitName, services.MailpitUnitName} {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.MariaDBUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.MySQLUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.PostgresUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.MeilisearchUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.TypesenseUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
 	for _, unit := range services.MinIOUnitNamesForUninstall() {
-		if routaUnitExists(unit) {
+		if supervisor.Exists(unit) {
 			out = append(out, unit)
 		}
 	}
@@ -1063,18 +1026,6 @@ func activeOptionalServiceUnits() []string {
 		}
 	}
 	return out
-}
-
-func routaUnitExists(unit string) bool {
-	for _, path := range []string{
-		filepath.Join(paths.SystemdUserDir(), unit),
-		filepath.Join(paths.SystemdUserDir(), "default.target.wants", unit),
-	} {
-		if _, err := os.Lstat(path); err == nil {
-			return true
-		}
-	}
-	return false
 }
 
 func portBound(addr string) bool {

@@ -1,6 +1,8 @@
 package diag
 
 import (
+	"github.com/scottzirkel/routa/internal/supervisor"
+
 	"os"
 	"os/exec"
 	"strings"
@@ -96,14 +98,14 @@ func checkSystemdResolved() Check {
 
 func checkSystemdUser() Check {
 	c := Check{Name: "systemd --user"}
-	out, err := exec.Command("systemctl", "--user", "is-system-running").CombinedOutput()
-	if err != nil && len(out) == 0 {
+	state, err := supervisor.SessionState()
+	if err != nil && state == "" {
 		c.Status = Fail
 		c.Detail = err.Error()
 		return c
 	}
 	c.Status = OK
-	c.Detail = strings.TrimSpace(string(out))
+	c.Detail = state
 	return c
 }
 

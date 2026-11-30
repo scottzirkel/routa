@@ -48,7 +48,6 @@ decorate_workers_output = no
 {{end}}
 `
 
-
 type fpmTmplData struct {
 	RunDir          string
 	LogDir          string

@@ -83,9 +83,9 @@ func TestDoctorProbeJSONShape(t *testing.T) {
 	}
 }
 
-func TestDoctorServiceStatusUsesSystemctlOutput(t *testing.T) {
-	service := doctorServiceStatus("routa-caddy.service", func(string) ([]byte, error) {
-		return []byte("inactive\n"), errors.New("exit status 3")
+func TestDoctorServiceStatusUsesManagerState(t *testing.T) {
+	service := doctorServiceStatus("routa-caddy.service", func(string) (string, error) {
+		return "inactive", nil
 	})
 
 	if service.OK {
@@ -97,8 +97,8 @@ func TestDoctorServiceStatusUsesSystemctlOutput(t *testing.T) {
 }
 
 func TestDoctorServiceStatusFallsBackToError(t *testing.T) {
-	service := doctorServiceStatus("routa-caddy.service", func(string) ([]byte, error) {
-		return nil, errors.New("systemctl unavailable")
+	service := doctorServiceStatus("routa-caddy.service", func(string) (string, error) {
+		return "", errors.New("systemctl unavailable")
 	})
 
 	if service.OK {
@@ -246,12 +246,7 @@ func TestOptionalServiceDoctorDetailReportsStaleSocketLock(t *testing.T) {
 }
 
 func TestServiceRestartLoopDetailReportsRepeatedRestarts(t *testing.T) {
-	show := func(unit, property string) ([]byte, error) {
-		if property != "NRestarts" {
-			t.Fatalf("property = %q", property)
-		}
-		return []byte("363\n"), nil
-	}
+	show := func(string) (int, error) { return 363, nil }
 
 	got := serviceRestartLoopDetail("routa-mysql@8.0_affiliate.service", false, show)
 
@@ -264,7 +259,7 @@ func TestServiceRestartLoopDetailReportsRepeatedRestarts(t *testing.T) {
 }
 
 func TestServiceRestartLoopDetailStaysQuietForOccasionalRestarts(t *testing.T) {
-	show := func(string, string) ([]byte, error) { return []byte("1\n"), nil }
+	show := func(string) (int, error) { return 1, nil }
 
 	if got := serviceRestartLoopDetail("routa-mysql@8.0.service", false, show); got != "" {
 		t.Fatalf("detail = %q, want empty", got)

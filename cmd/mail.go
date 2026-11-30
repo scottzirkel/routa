@@ -157,12 +157,12 @@ func mailpitConfiguredPorts() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	content, err := readRoutaUnit(services.MailpitUnitName)
+	args, err := supervisor.ExecArgs(services.MailpitUnitName)
 	if err != nil {
 		return webPort, smtpPort, nil
 	}
-	webPort = routaUnitFlagPort(content, "--listen", webPort)
-	smtpPort = routaUnitFlagPort(content, "--smtp", smtpPort)
+	webPort = execFlagPort(args, "--listen", webPort)
+	smtpPort = execFlagPort(args, "--smtp", smtpPort)
 	return webPort, smtpPort, nil
 }
 

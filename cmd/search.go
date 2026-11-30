@@ -262,15 +262,15 @@ func searchConfiguredPort(engine, version string) (string, error) {
 		return "", err
 	}
 	unit := searchUnitName(engine, version)
-	content, err := readRoutaUnit(unit)
+	args, err := supervisor.ExecArgs(unit)
 	if err != nil {
 		return fallback, nil
 	}
 	switch engine {
 	case "meilisearch":
-		return routaUnitFlagPort(content, "--http-addr", fallback), nil
+		return execFlagPort(args, "--http-addr", fallback), nil
 	case "typesense":
-		return routaUnitFlagPort(content, "--api-port", fallback), nil
+		return execFlagPort(args, "--api-port", fallback), nil
 	default:
 		return "", fmt.Errorf("unsupported search engine %q (supported: meilisearch, typesense)", engine)
 	}

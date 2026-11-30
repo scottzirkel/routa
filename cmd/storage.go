@@ -225,12 +225,12 @@ func minIOConfiguredPorts(version string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	content, err := readRoutaUnit(services.MinIOUnitName(version))
+	args, err := supervisor.ExecArgs(services.MinIOUnitName(version))
 	if err != nil {
 		return apiPort, consolePort, nil
 	}
-	apiPort = routaUnitFlagPort(content, "--address", apiPort)
-	consolePort = routaUnitFlagPort(content, "--console-address", consolePort)
+	apiPort = execFlagPort(args, "--address", apiPort)
+	consolePort = execFlagPort(args, "--console-address", consolePort)
 	return apiPort, consolePort, nil
 }
 
