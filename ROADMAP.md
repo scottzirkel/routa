@@ -394,8 +394,9 @@ Containers stay optional. A recipe may offer one, but routa never requires
 one and never picks one by default. Running natively, without the CPU,
 memory, and energy a container runtime costs, is a routa feature.
 
-Build the first two items on Linux, where Linux behavior must not change,
-before any macOS-only work starts.
+The first two items were built on Linux without changing Linux behavior.
+Next is a macOS beta for co-workers, with the eight services routa has. The
+community catalog and framework recipes wait until after it (see P2 below).
 
 - **Service manager layer** — one layer that starts, stops, and checks
   routa's services, with a systemd version for Linux and a launchd version
@@ -421,10 +422,16 @@ before any macOS-only work starts.
     `internal/recipe/builtin/`, one registry that finds them, and one setup
     path for the five services with no first-run code. Databases keep Go
     hooks for first-run setup, MySQL downloads, and credentials.
-  - Still to do: where the program comes from (downloads with checksums, or
-    system packages), health checks, the `.env` values a service gives an
-    app, and loading recipes from outside the binary.
-- **macOS port** — everything else that is Linux-specific:
+  - Still to do: moved to P2, after the macOS beta.
+- **macOS port (next: beta)** — everything else that is Linux-specific.
+  Beta scope: Apple Silicon only; routa's own PHP 8.3, 8.4, and 8.5 builds;
+  services from Homebrew, including MySQL (`mysql@8.4`, `mysql@8.0`) instead
+  of Oracle downloads; a Homebrew tap; released as a "macOS beta". routa
+  refuses to cut over while Valet or Herd owns `.test` or ports 80 and 443,
+  and rollback restores their resolver file. Work items:
+  - Service manager: a launchd version of the supervisor, with a hidden
+    `routa supervise` wrapper for pre-start steps, plists per PHP version,
+    workspace actions as plists, and logs read from files.
   - DNS: write `/etc/resolver/test` with `nameserver 127.0.0.1` and
     `port 1053` instead of the systemd-resolved cutover.
   - Ports 80 and 443: macOS has no unprivileged-port setting. First check
@@ -439,16 +446,35 @@ before any macOS-only work starts.
     CLI, PHP-FPM, Xdebug, and pcov with static-php-cli without its Linux
     Docker builder, and accept macOS archive names in the release index.
     static-php.dev has no macOS fallback, so macOS gets routa's own builds
-    only, 8.5 and later.
+    only.
   - Programs: find Caddy and services on `PATH` or in Homebrew's folders,
     such as `/opt/homebrew/opt/postgresql@16/bin`, instead of
-    `/usr/bin/caddy`. MySQL needs Oracle's macOS archives and no `ldd` check.
+    `/usr/bin/caddy`. No `ldd` check on macOS; Oracle's macOS MySQL archives
+    come after the beta.
   - Small fixes: `open` instead of `xdg-open`; `cp -c`, which clones on
     APFS, instead of `cp --reflink=auto`; PHP-FPM socket paths under macOS's
     104-byte limit; and the Valet import reading Mac Valet's
     `~/.config/valet` as well as valet-linux's `~/.valet`.
   - Release: macOS binaries in the release artifacts, a Homebrew tap, and a
     macOS CI job. Test DNS, ports, and certificate trust on a real Mac.
+### P1 — Herd 2 parity
+
+- **Request profiler** — Herd 2 made its PHP profiler free. No longer blocked:
+  routa's own PHP builds (8.5.13 and later) load shared extensions in
+  `php-fpm`, so a profiler extension can be published beside Xdebug and pcov.
+  Versions still on the static-php.dev builds cannot load one.
+- **Dev server on first request** — Herd starts a site's dev server when the
+  site is opened and holds the first request until Vite is ready. routa has
+  no long-lived daemon, so this would need systemd socket activation or
+  similar. Revisit if `routa dev` alone proves too manual.
+
+### P2 — service catalog and framework recipes
+
+Moved down on 2026-11-30 so the macOS beta ships first.
+
+- **Finish service recipes** — where the program comes from (downloads with
+  checksums, or system packages), health checks, the `.env` values a service
+  gives an app, and loading recipes from outside the binary.
 - **Community recipe catalog** — a separate git repo of recipe files, added
   by reviewed pull request. Core recipes ship inside routa. routa reads the
   catalog at a pinned commit and checks every download against its checksum.
@@ -460,17 +486,6 @@ before any macOS-only work starts.
   detect one, its docroot, and its background workers, such as a queue,
   Horizon, the scheduler, Reverb, and Vite. This extends workspace actions to
   every site.
-
-### P1 — Herd 2 parity
-
-- **Request profiler** — Herd 2 made its PHP profiler free. No longer blocked:
-  routa's own PHP builds (8.5.13 and later) load shared extensions in
-  `php-fpm`, so a profiler extension can be published beside Xdebug and pcov.
-  Versions still on the static-php.dev builds cannot load one.
-- **Dev server on first request** — Herd starts a site's dev server when the
-  site is opened and holds the first request until Vite is ready. routa has
-  no long-lived daemon, so this would need systemd socket activation or
-  similar. Revisit if `routa dev` alone proves too manual.
 
 ### P2 — local workflow polish
 
