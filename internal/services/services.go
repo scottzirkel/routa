@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"text/template"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/supervisor"
@@ -155,23 +154,9 @@ func validateInstanceLabel(kind, instance string) error {
 	return validateVersionLabel(kind+" instance", instance)
 }
 
-func databaseInstanceToken(version, instance string) string {
-	if instance == "" {
-		return version
-	}
-	return version + "_" + instance
-}
-
 func splitDatabaseInstanceToken(token string) (string, string) {
 	version, instance, _ := strings.Cut(token, "_")
 	return version, instance
-}
-
-func databaseInstanceDir(root, engine, version, instance string) string {
-	if instance == "" {
-		return filepath.Join(root, "services", engine, version)
-	}
-	return filepath.Join(root, "services", engine, version, "instances", instance)
 }
 
 type databaseInstanceKey struct {
@@ -293,16 +278,4 @@ func renderSpec(spec supervisor.Spec, err error) (string, error) {
 		return "", err
 	}
 	return supervisor.RenderSystemd(spec)
-}
-
-func render(name, tmpl string, data any) (string, error) {
-	t, err := template.New(name).Parse(tmpl)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	if err := t.Execute(&b, data); err != nil {
-		return "", fmt.Errorf("render %s: %w", name, err)
-	}
-	return b.String(), nil
 }

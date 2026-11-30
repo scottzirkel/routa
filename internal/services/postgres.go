@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -15,20 +16,6 @@ const (
 	PostgresBinaryName  = "postgres"
 	PostgresDefaultPort = "5432"
 )
-
-const postgresConfigTmpl = `listen_addresses = '127.0.0.1'
-port = {{.Port}}
-unix_socket_directories = '{{.RunDir}}'
-external_pid_file = '{{.PIDFile}}'
-logging_collector = off
-log_destination = 'stderr'
-`
-
-type postgresConfigData struct {
-	RunDir  string
-	PIDFile string
-	Port    string
-}
 
 type PostgresInstance struct {
 	Version  string
@@ -72,8 +59,10 @@ func PostgresUnitName(version string) string {
 	return PostgresUnitNameForInstance(version, "")
 }
 
+func postgresRecipe() *recipe.Recipe { return recipe.MustBuiltin("postgres") }
+
 func PostgresUnitNameForInstance(version, instance string) string {
-	return "routa-postgres@" + databaseInstanceToken(version, instance) + ".service"
+	return postgresRecipe().Unit(recipe.Instance{Version: version, Name: instance})
 }
 
 func PostgresDataDir(version string) string {
@@ -81,7 +70,7 @@ func PostgresDataDir(version string) string {
 }
 
 func PostgresDataDirForInstance(version, instance string) string {
-	return databaseInstanceDir(paths.DataDir(), "postgres", version, instance)
+	return postgresRecipe().DataDir(recipe.Instance{Version: version, Name: instance})
 }
 
 func PostgresConfigPath(version string) string {
@@ -89,7 +78,8 @@ func PostgresConfigPath(version string) string {
 }
 
 func PostgresConfigPathForInstance(version, instance string) string {
-	return filepath.Join(databaseInstanceDir(paths.ConfigDir(), "postgres", version, instance), "postgresql.conf")
+	path, _ := postgresRecipe().FilePath("config", recipe.Instance{Version: version, Name: instance})
+	return path
 }
 
 func PostgresPIDFile(version string) string {
@@ -97,7 +87,7 @@ func PostgresPIDFile(version string) string {
 }
 
 func PostgresPIDFileForInstance(version, instance string) string {
-	return filepath.Join(paths.RunDir(), "postgres-"+databaseInstanceToken(version, instance)+".pid")
+	return postgresRecipe().PIDFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func PostgresLogPath(version string) string {
@@ -105,7 +95,7 @@ func PostgresLogPath(version string) string {
 }
 
 func PostgresLogPathForInstance(version, instance string) string {
-	return filepath.Join(paths.LogDir(), "postgres-"+databaseInstanceToken(version, instance)+".log")
+	return postgresRecipe().LogFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func RenderPostgresUnit(version, binary string) (string, error) {
@@ -126,15 +116,7 @@ func PostgresUnitSpecForInstance(version, instance, binary string) (supervisor.S
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("postgres binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           PostgresUnitNameForInstance(version, instance),
-		Description:    "routa Postgres " + version,
-		PreStart:       databaseRepairCommands("postgres", version, instance),
-		Exec:           []string{binary, "-D", PostgresDataDirForInstance(version, instance), "-c", "config_file=" + PostgresConfigPathForInstance(version, instance)},
-		LogFile:        PostgresLogPathForInstance(version, instance),
-		StartLimit:     supervisor.DatabaseStartLimit,
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("postgres", recipe.Instance{Version: version, Name: instance, Binary: binary})
 }
 
 func RenderPostgresConfig(version string) (string, error) {
@@ -155,11 +137,7 @@ func RenderPostgresConfigForInstanceWithPort(version, instance, port string) (st
 	if err := ValidateTCPPort("Postgres", port); err != nil {
 		return "", err
 	}
-	return render("postgres-config", postgresConfigTmpl, postgresConfigData{
-		RunDir:  paths.RunDir(),
-		PIDFile: PostgresPIDFileForInstance(version, instance),
-		Port:    port,
-	})
+	return recipeFile("postgres", "config", recipe.Instance{Version: version, Name: instance, Ports: map[string]string{"main": port}})
 }
 
 func WritePostgresConfig(version string) error {
@@ -270,20 +248,7 @@ func findPostgresBinaryWith(version string, lookPath lookPathFunc, output comman
 }
 
 func postgresBinaryCandidates(version string) []string {
-	major := majorVersionLabel(version)
-	return []string{
-		"postgres-" + version,
-		"postgres" + version,
-		filepath.Join("/usr/lib/postgresql", version, "bin", "postgres"),
-		filepath.Join("/usr/pgsql-"+version, "bin", "postgres"),
-		filepath.Join("/opt/postgresql", version, "bin", "postgres"),
-		"postgres-" + major,
-		"postgres" + major,
-		filepath.Join("/usr/lib/postgresql", major, "bin", "postgres"),
-		filepath.Join("/usr/pgsql-"+major, "bin", "postgres"),
-		filepath.Join("/opt/postgresql", major, "bin", "postgres"),
-		PostgresBinaryName,
-	}
+	return postgresRecipe().Candidates(version)
 }
 
 func findPostgresInitCommand(version, serverBin string) (string, error) {

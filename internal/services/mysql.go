@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -20,31 +21,10 @@ const (
 	MySQLDefaultPort = "3306"
 )
 
-const mysqlConfigTmpl = `[mysqld]
-bind-address=127.0.0.1
-port={{.Port}}
-datadir={{.DataDir}}
-socket={{.SocketPath}}
-pid-file={{.PIDFile}}
-log-error={{.LogPath}}
-skip-networking=0
-
-[client]
-socket={{.SocketPath}}
-`
-
 var (
 	sharedLibraryErrorRE = regexp.MustCompile(`error while loading shared libraries: ([^:]+):`)
 	lddMissingLibraryRE  = regexp.MustCompile(`(?m)^\s*(\S+)\s+=>\s+not found$`)
 )
-
-type mysqlConfigData struct {
-	DataDir    string
-	SocketPath string
-	PIDFile    string
-	LogPath    string
-	Port       string
-}
 
 type MySQLInstance struct {
 	Version  string
@@ -93,8 +73,10 @@ func MySQLUnitName(version string) string {
 	return MySQLUnitNameForInstance(version, "")
 }
 
+func mysqlRecipe() *recipe.Recipe { return recipe.MustBuiltin("mysql") }
+
 func MySQLUnitNameForInstance(version, instance string) string {
-	return "routa-mysql@" + databaseInstanceToken(version, instance) + ".service"
+	return mysqlRecipe().Unit(recipe.Instance{Version: version, Name: instance})
 }
 
 func MySQLDataDir(version string) string {
@@ -102,7 +84,7 @@ func MySQLDataDir(version string) string {
 }
 
 func MySQLDataDirForInstance(version, instance string) string {
-	return databaseInstanceDir(paths.DataDir(), "mysql", version, instance)
+	return mysqlRecipe().DataDir(recipe.Instance{Version: version, Name: instance})
 }
 
 func MySQLConfigPath(version string) string {
@@ -110,11 +92,12 @@ func MySQLConfigPath(version string) string {
 }
 
 func MySQLConfigPathForInstance(version, instance string) string {
-	return filepath.Join(databaseInstanceDir(paths.ConfigDir(), "mysql", version, instance), "my.cnf")
+	path, _ := mysqlRecipe().FilePath("config", recipe.Instance{Version: version, Name: instance})
+	return path
 }
 
 func MySQLCredentialsPathForInstance(version, instance string) string {
-	return filepath.Join(databaseInstanceDir(paths.ConfigDir(), "mysql", version, instance), "credentials.json")
+	return filepath.Join(mysqlRecipe().ConfigDir(recipe.Instance{Version: version, Name: instance}), "credentials.json")
 }
 
 func MySQLSocketPath(version string) string {
@@ -122,7 +105,7 @@ func MySQLSocketPath(version string) string {
 }
 
 func MySQLSocketPathForInstance(version, instance string) string {
-	return filepath.Join(paths.RunDir(), "mysql-"+databaseInstanceToken(version, instance)+".sock")
+	return mysqlRecipe().Socket(recipe.Instance{Version: version, Name: instance})
 }
 
 func MySQLPIDFile(version string) string {
@@ -130,7 +113,7 @@ func MySQLPIDFile(version string) string {
 }
 
 func MySQLPIDFileForInstance(version, instance string) string {
-	return filepath.Join(paths.RunDir(), "mysql-"+databaseInstanceToken(version, instance)+".pid")
+	return mysqlRecipe().PIDFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func MySQLLogPath(version string) string {
@@ -138,7 +121,7 @@ func MySQLLogPath(version string) string {
 }
 
 func MySQLLogPathForInstance(version, instance string) string {
-	return filepath.Join(paths.LogDir(), "mysql-"+databaseInstanceToken(version, instance)+".log")
+	return mysqlRecipe().LogFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func RenderMySQLUnit(version, binary string) (string, error) {
@@ -159,14 +142,7 @@ func MySQLUnitSpecForInstance(version, instance, binary string) (supervisor.Spec
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("mysql binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           MySQLUnitNameForInstance(version, instance),
-		Description:    "routa MySQL " + version,
-		PreStart:       databaseRepairCommands("mysql", version, instance),
-		Exec:           []string{binary, "--defaults-file=" + MySQLConfigPathForInstance(version, instance)},
-		StartLimit:     supervisor.DatabaseStartLimit,
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("mysql", recipe.Instance{Version: version, Name: instance, Binary: binary})
 }
 
 func RenderMySQLConfig(version string) (string, error) {
@@ -187,13 +163,7 @@ func RenderMySQLConfigForInstanceWithPort(version, instance, port string) (strin
 	if err := ValidateTCPPort("MySQL", port); err != nil {
 		return "", err
 	}
-	return render("mysql-config", mysqlConfigTmpl, mysqlConfigData{
-		DataDir:    MySQLDataDirForInstance(version, instance),
-		SocketPath: MySQLSocketPathForInstance(version, instance),
-		PIDFile:    MySQLPIDFileForInstance(version, instance),
-		LogPath:    MySQLLogPathForInstance(version, instance),
-		Port:       port,
-	})
+	return recipeFile("mysql", "config", recipe.Instance{Version: version, Name: instance, Ports: map[string]string{"main": port}})
 }
 
 func WriteMySQLConfig(version string) error {

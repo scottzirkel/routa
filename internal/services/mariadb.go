@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -15,27 +16,6 @@ const (
 	MariaDBBinaryName  = "mariadbd"
 	MariaDBDefaultPort = "3306"
 )
-
-const mariadbConfigTmpl = `[mysqld]
-bind-address=127.0.0.1
-port={{.Port}}
-datadir={{.DataDir}}
-socket={{.SocketPath}}
-pid-file={{.PIDFile}}
-log-error={{.LogPath}}
-skip-networking=0
-
-[client]
-socket={{.SocketPath}}
-`
-
-type mariadbConfigData struct {
-	DataDir    string
-	SocketPath string
-	PIDFile    string
-	LogPath    string
-	Port       string
-}
 
 type MariaDBInstance struct {
 	Version  string
@@ -79,8 +59,10 @@ func MariaDBUnitName(version string) string {
 	return MariaDBUnitNameForInstance(version, "")
 }
 
+func mariadbRecipe() *recipe.Recipe { return recipe.MustBuiltin("mariadb") }
+
 func MariaDBUnitNameForInstance(version, instance string) string {
-	return "routa-mariadb@" + databaseInstanceToken(version, instance) + ".service"
+	return mariadbRecipe().Unit(recipe.Instance{Version: version, Name: instance})
 }
 
 func MariaDBDataDir(version string) string {
@@ -88,7 +70,7 @@ func MariaDBDataDir(version string) string {
 }
 
 func MariaDBDataDirForInstance(version, instance string) string {
-	return databaseInstanceDir(paths.DataDir(), "mariadb", version, instance)
+	return mariadbRecipe().DataDir(recipe.Instance{Version: version, Name: instance})
 }
 
 func MariaDBConfigPath(version string) string {
@@ -96,7 +78,8 @@ func MariaDBConfigPath(version string) string {
 }
 
 func MariaDBConfigPathForInstance(version, instance string) string {
-	return filepath.Join(databaseInstanceDir(paths.ConfigDir(), "mariadb", version, instance), "my.cnf")
+	path, _ := mariadbRecipe().FilePath("config", recipe.Instance{Version: version, Name: instance})
+	return path
 }
 
 func MariaDBSocketPath(version string) string {
@@ -104,7 +87,7 @@ func MariaDBSocketPath(version string) string {
 }
 
 func MariaDBSocketPathForInstance(version, instance string) string {
-	return filepath.Join(paths.RunDir(), "mariadb-"+databaseInstanceToken(version, instance)+".sock")
+	return mariadbRecipe().Socket(recipe.Instance{Version: version, Name: instance})
 }
 
 func MariaDBPIDFile(version string) string {
@@ -112,7 +95,7 @@ func MariaDBPIDFile(version string) string {
 }
 
 func MariaDBPIDFileForInstance(version, instance string) string {
-	return filepath.Join(paths.RunDir(), "mariadb-"+databaseInstanceToken(version, instance)+".pid")
+	return mariadbRecipe().PIDFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func MariaDBLogPath(version string) string {
@@ -120,7 +103,7 @@ func MariaDBLogPath(version string) string {
 }
 
 func MariaDBLogPathForInstance(version, instance string) string {
-	return filepath.Join(paths.LogDir(), "mariadb-"+databaseInstanceToken(version, instance)+".log")
+	return mariadbRecipe().LogFile(recipe.Instance{Version: version, Name: instance})
 }
 
 func RenderMariaDBUnit(version, binary string) (string, error) {
@@ -141,14 +124,7 @@ func MariaDBUnitSpecForInstance(version, instance, binary string) (supervisor.Sp
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("mariadb binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           MariaDBUnitNameForInstance(version, instance),
-		Description:    "routa MariaDB " + version,
-		PreStart:       databaseRepairCommands("mariadb", version, instance),
-		Exec:           []string{binary, "--defaults-file=" + MariaDBConfigPathForInstance(version, instance)},
-		StartLimit:     supervisor.DatabaseStartLimit,
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("mariadb", recipe.Instance{Version: version, Name: instance, Binary: binary})
 }
 
 func RenderMariaDBConfig(version string) (string, error) {
@@ -169,13 +145,7 @@ func RenderMariaDBConfigForInstanceWithPort(version, instance, port string) (str
 	if err := ValidateTCPPort("MariaDB", port); err != nil {
 		return "", err
 	}
-	return render("mariadb-config", mariadbConfigTmpl, mariadbConfigData{
-		DataDir:    MariaDBDataDirForInstance(version, instance),
-		SocketPath: MariaDBSocketPathForInstance(version, instance),
-		PIDFile:    MariaDBPIDFileForInstance(version, instance),
-		LogPath:    MariaDBLogPathForInstance(version, instance),
-		Port:       port,
-	})
+	return recipeFile("mariadb", "config", recipe.Instance{Version: version, Name: instance, Ports: map[string]string{"main": port}})
 }
 
 func WriteMariaDBConfig(version string) error {
@@ -290,25 +260,7 @@ func findMariaDBBinaryWith(version string, lookPath lookPathFunc, output command
 }
 
 func mariadbBinaryCandidates(version string) []string {
-	major := majorVersionLabel(version)
-	return []string{
-		"mariadbd-" + version,
-		"mariadbd" + version,
-		"mysqld-" + version,
-		"mysqld" + version,
-		filepath.Join("/usr/lib/mariadb", version, "bin", "mariadbd"),
-		filepath.Join("/usr/local/mariadb", version, "bin", "mariadbd"),
-		filepath.Join("/opt/mariadb", version, "bin", "mariadbd"),
-		"mariadbd-" + major,
-		"mariadbd" + major,
-		"mysqld-" + major,
-		"mysqld" + major,
-		filepath.Join("/usr/lib/mariadb", major, "bin", "mariadbd"),
-		filepath.Join("/usr/local/mariadb", major, "bin", "mariadbd"),
-		filepath.Join("/opt/mariadb", major, "bin", "mariadbd"),
-		MariaDBBinaryName,
-		"mysqld",
-	}
+	return mariadbRecipe().Candidates(version)
 }
 
 func MariaDBDataDirInitialized(version string) (bool, error) {
