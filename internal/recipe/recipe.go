@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
 )
@@ -120,8 +121,28 @@ type File struct {
 //go:embed builtin/*.toml
 var builtinFS embed.FS
 
-// Builtin is the recipe routa ships for name.
+var (
+	builtinMu    sync.Mutex
+	builtinCache = map[string]*Recipe{}
+)
+
+// Builtin is the recipe routa ships for name. Each is parsed once and
+// shared, so callers must not change it.
 func Builtin(name string) (*Recipe, error) {
+	builtinMu.Lock()
+	defer builtinMu.Unlock()
+	if r, ok := builtinCache[name]; ok {
+		return r, nil
+	}
+	r, err := parseBuiltin(name)
+	if err != nil {
+		return nil, err
+	}
+	builtinCache[name] = r
+	return r, nil
+}
+
+func parseBuiltin(name string) (*Recipe, error) {
 	data, err := builtinFS.ReadFile(path.Join("builtin", name+".toml"))
 	if err != nil {
 		return nil, fmt.Errorf("no built-in recipe for %q", name)
