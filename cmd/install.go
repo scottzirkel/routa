@@ -13,7 +13,8 @@ import (
 	"github.com/scottzirkel/routa/internal/ca"
 	"github.com/scottzirkel/routa/internal/caddyconf"
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/stack"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const phaseOneDNSPort = 1053
@@ -47,11 +48,11 @@ func runInstall(_ *cobra.Command, _ []string) error {
 		{"check dependencies", checkInstallDependencies},
 		{"create directories", ensureDirs},
 		{"render Caddyfile", func() error { return caddyconf.Write(caddyconf.PhaseOne()) }},
-		{"write systemd user units", func() error { return systemd.WriteUserUnits(phaseOneDNSPort) }},
-		{"enable routa-caddy", func() error { return systemd.EnableNow("routa-caddy.service") }},
+		{"write systemd user units", func() error { return stack.Write(phaseOneDNSPort) }},
+		{"enable routa-caddy", func() error { return supervisor.EnableNow(stack.CaddyUnit) }},
 		{"wait for Caddy admin API", waitForCaddyAdmin},
 		{"trust Caddy local CA (will sudo)", ca.Install},
-		{"enable routa-dns", func() error { return systemd.EnableNow("routa-dns.service") }},
+		{"enable routa-dns", func() error { return supervisor.EnableNow(stack.DNSUnit) }},
 	}
 	for _, s := range steps {
 		fmt.Printf("→ %s\n", s.name)

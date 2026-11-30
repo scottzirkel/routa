@@ -6,7 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/scottzirkel/routa/internal/services"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var redisCmd = &cobra.Command{
@@ -30,19 +30,19 @@ var redisStartCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		active := systemd.IsActive(services.RedisUnitName)
+		active := supervisor.IsActive(services.RedisUnitName)
 		if redisPortBound(port) && (!active || port != currentPort) {
 			return redisPortConflictError(port)
 		}
 		if err := services.Ensure(services.RedisWithPort(port)); err != nil {
 			return err
 		}
-		_ = systemd.RunSystemctl("--user", "reset-failed", services.RedisUnitName)
+		_ = supervisor.ResetFailed(services.RedisUnitName)
 		if active && port != currentPort {
-			if err := systemd.RunSystemctl("--user", "restart", services.RedisUnitName); err != nil {
+			if err := supervisor.Restart(services.RedisUnitName); err != nil {
 				return fmt.Errorf("restart %s: %w", services.RedisUnitName, err)
 			}
-		} else if err := systemd.EnableNow(services.RedisUnitName); err != nil {
+		} else if err := supervisor.EnableNow(services.RedisUnitName); err != nil {
 			return fmt.Errorf("start %s: %w", services.RedisUnitName, err)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), redisStartedMessage(port))
@@ -58,7 +58,7 @@ var redisStopCmd = &cobra.Command{
 	Use:   "stop",
 	Short: "Stop and disable routa-redis",
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := systemd.DisableNow(services.RedisUnitName); err != nil {
+		if err := supervisor.DisableNow(services.RedisUnitName); err != nil {
 			return fmt.Errorf("stop %s: %w", services.RedisUnitName, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", services.RedisUnitName)
@@ -85,7 +85,7 @@ var redisRestartCmd = &cobra.Command{
 		if err := services.Ensure(services.RedisWithPort(port)); err != nil {
 			return err
 		}
-		if err := systemd.RunSystemctl("--user", "restart", services.RedisUnitName); err != nil {
+		if err := supervisor.Restart(services.RedisUnitName); err != nil {
 			return fmt.Errorf("restart %s: %w", services.RedisUnitName, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "restarted %s on %s\n", services.RedisUnitName, services.RedisAddr(port))
@@ -102,7 +102,7 @@ var redisStatusCmd = &cobra.Command{
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), redisStatusHeader(port))
-		return systemd.RunSystemctl("--user", "status", services.RedisUnitName)
+		return supervisor.Status(services.RedisUnitName)
 	},
 }
 

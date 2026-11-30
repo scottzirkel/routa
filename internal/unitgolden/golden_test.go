@@ -13,8 +13,8 @@ import (
 
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
+	"github.com/scottzirkel/routa/internal/stack"
 	"github.com/scottzirkel/routa/internal/supervisor"
-	"github.com/scottzirkel/routa/internal/systemd"
 	"github.com/scottzirkel/routa/internal/workspace"
 )
 
@@ -41,12 +41,9 @@ func TestGoldenUnits(t *testing.T) {
 		got[name] = content
 	}
 
-	units, err := systemd.RenderUserUnitFiles(1053, fakeRouta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, u := range units {
-		got[u.Name] = u.Content
+	for _, spec := range stack.Specs(1053, fakeRouta) {
+		c, err := supervisor.RenderSystemd(spec)
+		add(spec.Name, c, err)
 	}
 
 	if err := php.EnsureSystemdTemplate(); err != nil {

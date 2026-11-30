@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -332,7 +332,7 @@ func EnsureMySQLInstanceWithPort(version, instance, port string) error {
 	if err := initializeMySQLDataDir(version, instance, bin); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func InitializeMySQLDataDir(version string) error {

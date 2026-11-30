@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/scottzirkel/routa/internal/caddyconf"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 type Phase int
@@ -205,13 +205,13 @@ func SudoRollbackBlock() string { return sudoRollbackBlock }
 
 // SwapToPhaseTwo restarts routa-caddy on standard ports.
 func SwapToPhaseTwo() error {
-	if err := systemd.Stop("routa-caddy.service"); err != nil {
+	if err := supervisor.Stop("routa-caddy.service"); err != nil {
 		return fmt.Errorf("stop routa-caddy: %w", err)
 	}
 	if err := caddyconf.Write(caddyconf.PhaseTwo()); err != nil {
 		return fmt.Errorf("write Caddyfile (Phase 2): %w", err)
 	}
-	if err := systemd.EnableNow("routa-caddy.service"); err != nil {
+	if err := supervisor.EnableNow("routa-caddy.service"); err != nil {
 		return fmt.Errorf("start routa-caddy: %w", err)
 	}
 	// Wait for it to actually bind.
@@ -227,13 +227,13 @@ func SwapToPhaseTwo() error {
 
 // SwapToPhaseOne restarts routa-caddy on the alt ports.
 func SwapToPhaseOne() error {
-	if err := systemd.Stop("routa-caddy.service"); err != nil {
+	if err := supervisor.Stop("routa-caddy.service"); err != nil {
 		return fmt.Errorf("stop routa-caddy: %w", err)
 	}
 	if err := caddyconf.Write(caddyconf.PhaseOne()); err != nil {
 		return fmt.Errorf("write Caddyfile (Phase 1): %w", err)
 	}
-	if err := systemd.EnableNow("routa-caddy.service"); err != nil {
+	if err := supervisor.EnableNow("routa-caddy.service"); err != nil {
 		return fmt.Errorf("start routa-caddy: %w", err)
 	}
 	return nil

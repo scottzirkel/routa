@@ -8,7 +8,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var storageCmd = &cobra.Command{
@@ -51,14 +51,14 @@ var storageStartCmd = &cobra.Command{
 			return err
 		}
 		for label, p := range map[string]string{"minio": port, "minio console": consolePort} {
-			if portBound(localhostAddr(p)) && !systemd.IsActive(unit) {
+			if portBound(localhostAddr(p)) && !supervisor.IsActive(unit) {
 				return portInUseError(localhostAddr(p), label)
 			}
 		}
 		if err := services.EnsureMinIOWithPorts(version, port, consolePort); err != nil {
 			return err
 		}
-		if err := systemd.EnableNow(unit); err != nil {
+		if err := supervisor.EnableNow(unit); err != nil {
 			return fmt.Errorf("start %s: %w", unit, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "started %s on API %s and console %s\n", unit, localhostAddr(port), localhostAddr(consolePort))
@@ -73,7 +73,7 @@ var storageStopCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		version := args[1]
 		unit := services.MinIOUnitName(version)
-		if err := systemd.DisableNow(unit); err != nil {
+		if err := supervisor.DisableNow(unit); err != nil {
 			return fmt.Errorf("stop %s: %w", unit, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", unit)
@@ -93,7 +93,7 @@ var storageStatusCmd = &cobra.Command{
 		}
 		unit := services.MinIOUnitName(version)
 		fmt.Fprintln(cmd.OutOrStdout(), minIOStatusHeader(unit, apiPort, consolePort))
-		return systemd.RunSystemctl("--user", "status", unit)
+		return supervisor.Status(unit)
 	},
 }
 
@@ -139,7 +139,7 @@ var storageListCmd = &cobra.Command{
 		}
 		if storageListJSON {
 			for i := range entries {
-				entries[i].Active = systemd.IsActive(entries[i].Unit)
+				entries[i].Active = supervisor.IsActive(entries[i].Unit)
 			}
 			return writeJSON(cmd.OutOrStdout(), entries)
 		}

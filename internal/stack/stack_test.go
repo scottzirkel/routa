@@ -1,27 +1,30 @@
-package systemd
+package stack
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
-func TestRenderUserUnitFiles(t *testing.T) {
+func TestSpecsRenderDNSAndCaddyUnits(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	routaBin := filepath.Join(t.TempDir(), "routa")
-	units, err := RenderUserUnitFiles(1053, routaBin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(units) != 2 {
-		t.Fatalf("got %d units, want 2: %#v", len(units), units)
+	specs := Specs(1053, routaBin)
+	if len(specs) != 2 {
+		t.Fatalf("got %d units, want 2: %#v", len(specs), specs)
 	}
 
 	byName := map[string]string{}
-	for _, unit := range units {
-		byName[unit.Name] = unit.Content
+	for _, spec := range specs {
+		content, err := supervisor.RenderSystemd(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byName[spec.Name] = content
 	}
 
 	dns := byName["routa-dns.service"]

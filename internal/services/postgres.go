@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -252,7 +252,7 @@ func EnsurePostgresInstanceWithPort(version, instance, port string) error {
 	if err := initializePostgresDataDir(version, instance, bin); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func InitializePostgresDataDir(version string) error {

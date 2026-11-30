@@ -16,7 +16,7 @@ import (
 	"text/template"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 type Kind string
@@ -721,14 +721,8 @@ func caddyQuote(s string) string {
 	return strconv.Quote(s)
 }
 
-// Reload regenerates fragments and asks Caddy to pick them up.
-// systemctl --user reload calls `caddy reload --config <path>`.
+// ReloadCaddy asks Caddy to pick up regenerated fragments. Reloading the
+// unit runs `caddy reload --config <path>`.
 func ReloadCaddy() error {
-	cmd := []string{"reload", "routa-caddy.service"}
-	return systemctlUser(cmd...)
-}
-
-func systemctlUser(args ...string) error {
-	full := append([]string{"--user"}, args...)
-	return systemd.RunSystemctl(full...)
+	return supervisor.Reload("routa-caddy.service")
 }

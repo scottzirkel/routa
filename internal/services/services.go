@@ -12,7 +12,7 @@ import (
 	"text/template"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 type Definition struct {
@@ -33,7 +33,7 @@ func Ensure(def Definition) error {
 	if err := WriteFiles(def, bin); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func WriteFiles(def Definition, bin string) error {

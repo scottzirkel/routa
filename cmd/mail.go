@@ -7,7 +7,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var mailCmd = &cobra.Command{
@@ -30,14 +30,14 @@ var mailStartCmd = &cobra.Command{
 			return err
 		}
 		for label, port := range map[string]string{"mailpit web": webPort, "mailpit smtp": smtpPort} {
-			if portBound(localhostAddr(port)) && !systemd.IsActive(services.MailpitUnitName) {
+			if portBound(localhostAddr(port)) && !supervisor.IsActive(services.MailpitUnitName) {
 				return portInUseError(localhostAddr(port), label)
 			}
 		}
 		if err := services.Ensure(services.MailpitWithPorts(webPort, smtpPort)); err != nil {
 			return err
 		}
-		if err := systemd.EnableNow(services.MailpitUnitName); err != nil {
+		if err := supervisor.EnableNow(services.MailpitUnitName); err != nil {
 			return fmt.Errorf("start %s: %w", services.MailpitUnitName, err)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), mailpitStartedMessage(webPort, smtpPort))
@@ -49,7 +49,7 @@ var mailStopCmd = &cobra.Command{
 	Use:   "stop",
 	Short: "Stop and disable routa-mailpit",
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := systemd.DisableNow(services.MailpitUnitName); err != nil {
+		if err := supervisor.DisableNow(services.MailpitUnitName); err != nil {
 			return fmt.Errorf("stop %s: %w", services.MailpitUnitName, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", services.MailpitUnitName)
@@ -69,7 +69,7 @@ var mailRestartCmd = &cobra.Command{
 		if err := services.Ensure(services.MailpitWithPorts(webPort, smtpPort)); err != nil {
 			return err
 		}
-		if err := systemd.RunSystemctl("--user", "restart", services.MailpitUnitName); err != nil {
+		if err := supervisor.Restart(services.MailpitUnitName); err != nil {
 			return fmt.Errorf("restart %s: %w", services.MailpitUnitName, err)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), mailpitRestartedMessage(webPort, smtpPort))
@@ -86,7 +86,7 @@ var mailStatusCmd = &cobra.Command{
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), mailpitStatusHeader(webPort, smtpPort))
-		return systemd.RunSystemctl("--user", "status", services.MailpitUnitName)
+		return supervisor.Status(services.MailpitUnitName)
 	},
 }
 

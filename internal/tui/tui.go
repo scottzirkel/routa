@@ -23,7 +23,7 @@ import (
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 // Column widths flex with the terminal. NAME, HTTPS, STAT always show.
@@ -950,11 +950,11 @@ func serviceActionLabel(kind actionKind) string {
 func applyServiceAction(kind actionKind, unit string) error {
 	switch kind {
 	case actionServiceStart:
-		return systemd.EnableNow(unit)
+		return supervisor.EnableNow(unit)
 	case actionServiceStop:
-		return systemd.DisableNow(unit)
+		return supervisor.DisableNow(unit)
 	case actionServiceRestart:
-		return systemd.RunSystemctl("--user", "restart", unit)
+		return supervisor.Restart(unit)
 	default:
 		return fmt.Errorf("unknown service action")
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/scottzirkel/routa/internal/ca"
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/services"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var uninstallCmd = &cobra.Command{
@@ -35,11 +35,11 @@ func init() {
 func runUninstall(_ *cobra.Command, _ []string) error {
 	for _, u := range routaUnitsForUninstall() {
 		fmt.Printf("→ disable %s\n", u)
-		_ = systemd.DisableNow(u) // ignore: unit may not exist
+		_ = supervisor.DisableNow(u) // ignore: unit may not exist
 		_ = os.Remove(filepath.Join(paths.SystemdUserDir(), u))
 	}
 	_ = os.Remove(filepath.Join(paths.SystemdUserDir(), "routa-php@.service"))
-	_ = systemd.DaemonReload()
+	_ = supervisor.DaemonReload()
 
 	fmt.Println("→ untrust Caddy local CA (will sudo)")
 	if err := ca.Uninstall(); err != nil {

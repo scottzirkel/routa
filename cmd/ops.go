@@ -23,7 +23,7 @@ import (
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/tui"
 )
 
@@ -67,7 +67,7 @@ var restartCmd = &cobra.Command{
 			if err := prepareRestartUnit(u); err != nil {
 				return fmt.Errorf("prepare %s: %w", u, err)
 			}
-			if err := systemd.RunSystemctl("--user", "restart", u); err != nil {
+			if err := supervisor.Restart(u); err != nil {
 				return fmt.Errorf("restart %s: %w", u, err)
 			}
 			fmt.Printf("✓ restarted %s\n", u)
@@ -1058,7 +1058,7 @@ func installedOptionalServiceUnits() []string {
 func activeOptionalServiceUnits() []string {
 	var out []string
 	for _, unit := range installedOptionalServiceUnits() {
-		if systemd.IsActive(unit) {
+		if supervisor.IsActive(unit) {
 			out = append(out, unit)
 		}
 	}

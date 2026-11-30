@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -131,7 +131,7 @@ func EnsureTypesenseWithPort(version, port string) error {
 	if err := WriteTypesenseFilesWithPort(version, bin, port); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func FindTypesenseBinary(version string) (string, error) {

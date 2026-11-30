@@ -16,7 +16,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var phpCmd = &cobra.Command{
@@ -631,7 +631,7 @@ var phpInstallCmd = &cobra.Command{
 		if err := php.EnsureSystemdTemplate(); err != nil {
 			return err
 		}
-		if err := systemd.DaemonReload(); err != nil {
+		if err := supervisor.DaemonReload(); err != nil {
 			return err
 		}
 
@@ -662,12 +662,12 @@ var phpInstallCmd = &cobra.Command{
 		// running instances with SIGUSR2, and a php-fpm only a moment old has no
 		// handler for it yet, so the signal would kill it.
 		unit := fmt.Sprintf("routa-php@%s.service", rel.Version.MinorString())
-		wasRunning := systemd.IsActive(unit)
-		if err := systemd.EnableNow(unit); err != nil {
+		wasRunning := supervisor.IsActive(unit)
+		if err := supervisor.EnableNow(unit); err != nil {
 			return err
 		}
 		if wasRunning {
-			if err := systemd.RunSystemctl("--user", "restart", unit); err != nil {
+			if err := supervisor.Restart(unit); err != nil {
 				return fmt.Errorf("restart %s: %w", unit, err)
 			}
 			fmt.Printf("→ restarted %s\n", unit)
@@ -676,8 +676,8 @@ var phpInstallCmd = &cobra.Command{
 		}
 		// A site pinned to this exact patch runs its own instance; a reinstall
 		// replaced its binary too.
-		if exactUnit := fmt.Sprintf("routa-php@%s.service", rel.Version); systemd.IsActive(exactUnit) {
-			if err := systemd.RunSystemctl("--user", "restart", exactUnit); err != nil {
+		if exactUnit := fmt.Sprintf("routa-php@%s.service", rel.Version); supervisor.IsActive(exactUnit) {
+			if err := supervisor.Restart(exactUnit); err != nil {
 				return fmt.Errorf("restart %s: %w", exactUnit, err)
 			}
 			fmt.Printf("→ restarted %s\n", exactUnit)
@@ -905,11 +905,11 @@ func applyPHPINIChange(cmd *cobra.Command, spec string) error {
 		return err
 	}
 	unit := fmt.Sprintf("routa-php@%s.service", spec)
-	if !systemd.IsActive(unit) {
+	if !supervisor.IsActive(unit) {
 		fmt.Fprintf(cmd.OutOrStdout(), "generated FPM config; %s is not running\n", unit)
 		return nil
 	}
-	if err := systemd.RunSystemctl("--user", "restart", unit); err != nil {
+	if err := supervisor.Restart(unit); err != nil {
 		return fmt.Errorf("restart %s: %w", unit, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "restarted %s\n", unit)
@@ -1113,7 +1113,7 @@ var phpRmCmd = &cobra.Command{
 				continue
 			}
 			seen[spec] = true
-			_ = systemd.DisableNow(fmt.Sprintf("routa-php@%s.service", spec))
+			_ = supervisor.DisableNow(fmt.Sprintf("routa-php@%s.service", spec))
 		}
 		if err := php.RemoveVersion(v); err != nil {
 			return err

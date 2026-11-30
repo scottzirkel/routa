@@ -9,7 +9,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 // fpm config — one per spec (the spec is what the user wrote: "8.3" or "8.3.30")
@@ -149,8 +149,8 @@ func RefreshFPMConfigsForSites(sites []site.Resolved) error {
 			return err
 		}
 		unit := fmt.Sprintf("routa-php@%s.service", spec)
-		if systemd.IsActive(unit) {
-			if err := systemd.RunSystemctl("--user", "reload", unit); err != nil {
+		if supervisor.IsActive(unit) {
+			if err := supervisor.Reload(unit); err != nil {
 				return fmt.Errorf("reload %s: %w", unit, err)
 			}
 		}

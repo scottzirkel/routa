@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -169,7 +169,7 @@ func EnsureMinIOWithPorts(version, port, consolePort string) error {
 	if err := WriteMinIOFilesWithPorts(version, bin, port, consolePort); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func FindMinIOBinary(version string) (string, error) {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var searchCmd = &cobra.Command{
@@ -48,13 +48,13 @@ var searchStartCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if portBound(localhostAddr(port)) && !systemd.IsActive(unit) {
+		if portBound(localhostAddr(port)) && !supervisor.IsActive(unit) {
 			return portInUseError(localhostAddr(port), engine)
 		}
 		if err := ensureSearchService(engine, version, port); err != nil {
 			return err
 		}
-		if err := systemd.EnableNow(unit); err != nil {
+		if err := supervisor.EnableNow(unit); err != nil {
 			return fmt.Errorf("start %s: %w", unit, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "started %s on %s\n", unit, localhostAddr(port))
@@ -69,7 +69,7 @@ var searchStopCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		engine, version := args[0], args[1]
 		unit := searchUnitName(engine, version)
-		if err := systemd.DisableNow(unit); err != nil {
+		if err := supervisor.DisableNow(unit); err != nil {
 			return fmt.Errorf("stop %s: %w", unit, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", unit)
@@ -89,7 +89,7 @@ var searchStatusCmd = &cobra.Command{
 		}
 		unit := searchUnitName(engine, version)
 		fmt.Fprintln(cmd.OutOrStdout(), searchStatusHeader(unit, port))
-		return systemd.RunSystemctl("--user", "status", unit)
+		return supervisor.Status(unit)
 	},
 }
 
@@ -127,7 +127,7 @@ var searchListCmd = &cobra.Command{
 		}
 		if searchListJSON {
 			for i := range entries {
-				entries[i].Active = systemd.IsActive(entries[i].Unit)
+				entries[i].Active = supervisor.IsActive(entries[i].Unit)
 			}
 			return writeJSON(cmd.OutOrStdout(), entries)
 		}

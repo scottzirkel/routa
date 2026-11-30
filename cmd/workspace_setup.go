@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/scottzirkel/routa/internal/services"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/workspace"
 )
 
@@ -415,7 +415,7 @@ func (s serviceSpec) withVersion() (serviceSpec, error) {
 		}
 	}
 	for _, v := range versions {
-		if systemd.IsActive(serviceSpec{name: s.name, version: v}.unit()) {
+		if supervisor.IsActive(serviceSpec{name: s.name, version: v}.unit()) {
 			s.version = v
 			return s, nil
 		}
@@ -448,7 +448,7 @@ func ensureServices(specs []serviceSpec) ([]serviceResult, error) {
 			return out, err
 		}
 		r := serviceResult{Name: spec.name, Version: spec.version, Unit: spec.unit(), Status: "running"}
-		if systemd.IsActive(r.Unit) {
+		if supervisor.IsActive(r.Unit) {
 			fmt.Printf("→ %s is running\n", spec.label())
 			out = append(out, r)
 			continue

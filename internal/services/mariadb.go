@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -263,7 +263,7 @@ func EnsureMariaDBInstanceWithPort(version, instance, port string) error {
 	if err := initializeMariaDBDataDir(version, instance, bin); err != nil {
 		return err
 	}
-	return systemd.DaemonReload()
+	return supervisor.DaemonReload()
 }
 
 func InitializeMariaDBDataDir(version string) error {

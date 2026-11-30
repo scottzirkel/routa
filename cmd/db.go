@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/scottzirkel/routa/internal/services"
-	"github.com/scottzirkel/routa/internal/systemd"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 var dbCmd = &cobra.Command{
@@ -47,7 +47,7 @@ var dbInstallCmd = &cobra.Command{
 				return err
 			}
 			unit := databaseUnitName(target.Engine, target.Version, target.Instance)
-			if systemd.IsActive(unit) {
+			if supervisor.IsActive(unit) {
 				if err := applyDatabaseCredentials(target.Engine, target.Version, target.Instance, creds); err != nil {
 					return err
 				}
@@ -74,7 +74,7 @@ var dbStartCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if portBound(localhostAddr(port)) && !systemd.IsActive(unit) {
+		if portBound(localhostAddr(port)) && !supervisor.IsActive(unit) {
 			return portInUseError(localhostAddr(port), target.Engine)
 		}
 		if err := ensureDatabase(cmd, target.Engine, target.Version, target.Instance, port); err != nil {
@@ -83,7 +83,7 @@ var dbStartCmd = &cobra.Command{
 		if err := repairDatabaseRuntime(cmd, target.Engine, target.Version, target.Instance, false); err != nil {
 			return err
 		}
-		if err := systemd.EnableNow(unit); err != nil {
+		if err := supervisor.EnableNow(unit); err != nil {
 			return fmt.Errorf("start %s: %w", unit, err)
 		}
 		if err := applyDatabaseCredentialsAfterStart(cmd, target.Engine, target.Version, target.Instance, dbStartUser, dbStartPassword); err != nil {
@@ -154,7 +154,7 @@ var dbStopCmd = &cobra.Command{
 			return err
 		}
 		unit := databaseUnitName(target.Engine, target.Version, target.Instance)
-		if err := systemd.DisableNow(unit); err != nil {
+		if err := supervisor.DisableNow(unit); err != nil {
 			return fmt.Errorf("stop %s: %w", unit, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", unit)
@@ -171,7 +171,7 @@ var dbStatusCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return systemd.RunSystemctl("--user", "status", databaseUnitName(target.Engine, target.Version, target.Instance))
+		return supervisor.Status(databaseUnitName(target.Engine, target.Version, target.Instance))
 	},
 }
 
@@ -186,7 +186,7 @@ var dbListCmd = &cobra.Command{
 		}
 		if dbListJSON {
 			for i := range entries {
-				entries[i].Active = systemd.IsActive(entries[i].Unit)
+				entries[i].Active = supervisor.IsActive(entries[i].Unit)
 			}
 			return writeJSON(cmd.OutOrStdout(), entries)
 		}
@@ -251,7 +251,7 @@ var dbCredentialsCmd = &cobra.Command{
 			return err
 		}
 		unit := databaseUnitName(target.Engine, target.Version, target.Instance)
-		if systemd.IsActive(unit) {
+		if supervisor.IsActive(unit) {
 			if err := applyDatabaseCredentials(target.Engine, target.Version, target.Instance, creds); err != nil {
 				return err
 			}
