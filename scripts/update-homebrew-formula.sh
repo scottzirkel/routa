@@ -34,12 +34,11 @@ class Routa < Formula
   desc "Local PHP sites on .test: Caddy, DNS, PHP-FPM and services, no containers"
   homepage "https://github.com/$repo"
   url "https://github.com/$repo/releases/download/v$version/$archive"
-  version "$version"
   sha256 "$sha"
 
   depends_on arch: :arm64
-  depends_on :macos
   depends_on "caddy"
+  depends_on :macos
 
   def install
     bin.install "routa"
