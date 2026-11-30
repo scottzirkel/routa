@@ -587,33 +587,23 @@ func MySQLDataDirInitializedForInstance(version, instance string) (bool, error) 
 }
 
 func InstalledMySQLInstances() ([]MySQLInstance, error) {
-	instances, err := discoverDatabaseInstances("mysql", "routa-mysql@", "my.cnf", ValidateMySQLVersion, ValidateMySQLInstance)
+	instances, err := InstalledInstances(mysqlRecipe())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]MySQLInstance, 0, len(instances))
-	for instance := range instances {
-		port, err := databaseConfiguredPort(MySQLConfigPathForInstance(instance.Version, instance.Instance), "MySQL", MySQLDefaultPort)
+	for _, instance := range instances {
+		port, err := databaseConfiguredPort(MySQLConfigPathForInstance(instance.Version, instance.Name), "MySQL", MySQLDefaultPort)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, MySQLInstance{
 			Version:  instance.Version,
-			Instance: instance.Instance,
-			Unit:     MySQLUnitNameForInstance(instance.Version, instance.Instance),
-			DataDir:  MySQLDataDirForInstance(instance.Version, instance.Instance),
+			Instance: instance.Name,
+			Unit:     MySQLUnitNameForInstance(instance.Version, instance.Name),
+			DataDir:  MySQLDataDirForInstance(instance.Version, instance.Name),
 			Port:     port,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Version == out[j].Version {
-			return out[i].Instance < out[j].Instance
-		}
-		return out[i].Version < out[j].Version
-	})
 	return out, nil
-}
-
-func MySQLUnitNamesForUninstall() []string {
-	return databaseUnitNamesForUninstall("routa-mysql@", ValidateMySQLVersion, ValidateMySQLInstance)
 }

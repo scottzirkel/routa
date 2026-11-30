@@ -980,39 +980,11 @@ func runningPHPUnits() []string {
 
 func installedOptionalServiceUnits() []string {
 	var out []string
-	for _, unit := range []string{services.RedisUnitName, services.MailpitUnitName} {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.MariaDBUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.MySQLUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.PostgresUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.MeilisearchUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.TypesenseUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
-		}
-	}
-	for _, unit := range services.MinIOUnitNamesForUninstall() {
-		if supervisor.Exists(unit) {
-			out = append(out, unit)
+	for _, r := range services.Recipes() {
+		for _, unit := range services.DefinedUnits(r) {
+			if supervisor.Exists(unit) {
+				out = append(out, unit)
+			}
 		}
 	}
 	return out

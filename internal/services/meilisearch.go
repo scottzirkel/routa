@@ -3,9 +3,6 @@ package services
 import (
 	"fmt"
 	"os/exec"
-	"path/filepath"
-	"sort"
-	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
@@ -118,35 +115,17 @@ func meilisearchBinaryCandidates(version string) []string {
 }
 
 func InstalledMeilisearchInstances() ([]MeilisearchInstance, error) {
-	versions := map[string]bool{}
-	for _, root := range []string{
-		filepath.Join(paths.DataDir(), "services", "meilisearch"),
-	} {
-		entries, err := readVersionDirs(root, ValidateMeilisearchVersion)
-		if err != nil {
-			return nil, err
-		}
-		for _, version := range entries {
-			versions[version] = true
-		}
+	instances, err := InstalledInstances(meilisearchRecipe())
+	if err != nil {
+		return nil, err
 	}
-	for _, unit := range MeilisearchUnitNamesForUninstall() {
-		version := strings.TrimSuffix(strings.TrimPrefix(unit, "routa-meilisearch@"), ".service")
-		versions[version] = true
-	}
-
-	out := make([]MeilisearchInstance, 0, len(versions))
-	for version := range versions {
+	out := make([]MeilisearchInstance, 0, len(instances))
+	for _, instance := range instances {
 		out = append(out, MeilisearchInstance{
-			Version: version,
-			Unit:    MeilisearchUnitName(version),
-			DataDir: MeilisearchDataDir(version),
+			Version: instance.Version,
+			Unit:    MeilisearchUnitName(instance.Version),
+			DataDir: MeilisearchDataDir(instance.Version),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
-}
-
-func MeilisearchUnitNamesForUninstall() []string {
-	return versionedUnitNamesForUninstall("routa-meilisearch@", ValidateMeilisearchVersion)
 }

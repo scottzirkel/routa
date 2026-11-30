@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
@@ -280,35 +279,25 @@ func MariaDBDataDirInitializedForInstance(version, instance string) (bool, error
 }
 
 func InstalledMariaDBInstances() ([]MariaDBInstance, error) {
-	instances, err := discoverDatabaseInstances("mariadb", "routa-mariadb@", "my.cnf", ValidateMariaDBVersion, ValidateMariaDBInstance)
+	instances, err := InstalledInstances(mariadbRecipe())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]MariaDBInstance, 0, len(instances))
-	for instance := range instances {
-		port, err := MariaDBConfiguredPortForInstance(instance.Version, instance.Instance)
+	for _, instance := range instances {
+		port, err := MariaDBConfiguredPortForInstance(instance.Version, instance.Name)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, MariaDBInstance{
 			Version:  instance.Version,
-			Instance: instance.Instance,
-			Unit:     MariaDBUnitNameForInstance(instance.Version, instance.Instance),
-			DataDir:  MariaDBDataDirForInstance(instance.Version, instance.Instance),
+			Instance: instance.Name,
+			Unit:     MariaDBUnitNameForInstance(instance.Version, instance.Name),
+			DataDir:  MariaDBDataDirForInstance(instance.Version, instance.Name),
 			Port:     port,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Version == out[j].Version {
-			return out[i].Instance < out[j].Instance
-		}
-		return out[i].Version < out[j].Version
-	})
 	return out, nil
-}
-
-func MariaDBUnitNamesForUninstall() []string {
-	return databaseUnitNamesForUninstall("routa-mariadb@", ValidateMariaDBVersion, ValidateMariaDBInstance)
 }
 
 func findMariaDBInitCommand(version, serverBin string) (string, error) {

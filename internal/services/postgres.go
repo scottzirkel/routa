@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
@@ -294,33 +293,23 @@ func PostgresDataDirInitializedForInstance(version, instance string) (bool, erro
 }
 
 func InstalledPostgresInstances() ([]PostgresInstance, error) {
-	instances, err := discoverDatabaseInstances("postgres", "routa-postgres@", "postgresql.conf", ValidatePostgresVersion, ValidatePostgresInstance)
+	instances, err := InstalledInstances(postgresRecipe())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]PostgresInstance, 0, len(instances))
-	for instance := range instances {
-		port, err := PostgresConfiguredPortForInstance(instance.Version, instance.Instance)
+	for _, instance := range instances {
+		port, err := PostgresConfiguredPortForInstance(instance.Version, instance.Name)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, PostgresInstance{
 			Version:  instance.Version,
-			Instance: instance.Instance,
-			Unit:     PostgresUnitNameForInstance(instance.Version, instance.Instance),
-			DataDir:  PostgresDataDirForInstance(instance.Version, instance.Instance),
+			Instance: instance.Name,
+			Unit:     PostgresUnitNameForInstance(instance.Version, instance.Name),
+			DataDir:  PostgresDataDirForInstance(instance.Version, instance.Name),
 			Port:     port,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Version == out[j].Version {
-			return out[i].Instance < out[j].Instance
-		}
-		return out[i].Version < out[j].Version
-	})
 	return out, nil
-}
-
-func PostgresUnitNamesForUninstall() []string {
-	return databaseUnitNamesForUninstall("routa-postgres@", ValidatePostgresVersion, ValidatePostgresInstance)
 }

@@ -42,6 +42,27 @@ func (r *Recipe) Unit(inst Instance) string {
 	return "routa-" + r.Name + "@" + r.Token(inst) + ".service"
 }
 
+// InstanceFromUnit reads the version and name back from one of r's unit
+// names. It reports false for a unit that is not r's.
+func (r *Recipe) InstanceFromUnit(unit string) (Instance, bool) {
+	if r.Instances == Single {
+		return Instance{}, unit == r.Unit(Instance{})
+	}
+	token, ok := strings.CutPrefix(unit, "routa-"+r.Name+"@")
+	if !ok {
+		return Instance{}, false
+	}
+	token, ok = strings.CutSuffix(token, ".service")
+	if !ok || token == "" {
+		return Instance{}, false
+	}
+	if r.Instances == PerVersion {
+		return Instance{Version: token}, true
+	}
+	version, name, _ := strings.Cut(token, "_")
+	return Instance{Version: version, Name: name}, true
+}
+
 // Description is the instance's one-line description.
 func (r *Recipe) Description(inst Instance) string {
 	if r.Instances == Single {

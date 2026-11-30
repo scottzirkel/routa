@@ -3,9 +3,6 @@ package services
 import (
 	"fmt"
 	"os/exec"
-	"path/filepath"
-	"sort"
-	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
@@ -118,31 +115,17 @@ func typesenseBinaryCandidates(version string) []string {
 }
 
 func InstalledTypesenseInstances() ([]TypesenseInstance, error) {
-	versions := map[string]bool{}
-	entries, err := readVersionDirs(filepath.Join(paths.DataDir(), "services", "typesense"), ValidateTypesenseVersion)
+	instances, err := InstalledInstances(typesenseRecipe())
 	if err != nil {
 		return nil, err
 	}
-	for _, version := range entries {
-		versions[version] = true
-	}
-	for _, unit := range TypesenseUnitNamesForUninstall() {
-		version := strings.TrimSuffix(strings.TrimPrefix(unit, "routa-typesense@"), ".service")
-		versions[version] = true
-	}
-
-	out := make([]TypesenseInstance, 0, len(versions))
-	for version := range versions {
+	out := make([]TypesenseInstance, 0, len(instances))
+	for _, instance := range instances {
 		out = append(out, TypesenseInstance{
-			Version: version,
-			Unit:    TypesenseUnitName(version),
-			DataDir: TypesenseDataDir(version),
+			Version: instance.Version,
+			Unit:    TypesenseUnitName(instance.Version),
+			DataDir: TypesenseDataDir(instance.Version),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
-}
-
-func TypesenseUnitNamesForUninstall() []string {
-	return versionedUnitNamesForUninstall("routa-typesense@", ValidateTypesenseVersion)
 }

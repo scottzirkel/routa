@@ -154,93 +154,6 @@ func validateInstanceLabel(kind, instance string) error {
 	return validateVersionLabel(kind+" instance", instance)
 }
 
-func splitDatabaseInstanceToken(token string) (string, string) {
-	version, instance, _ := strings.Cut(token, "_")
-	return version, instance
-}
-
-type databaseInstanceKey struct {
-	Version  string
-	Instance string
-}
-
-func discoverDatabaseInstances(engine, unitPrefix, defaultConfigFile string, validateVersion, validateInstance func(string) error) (map[databaseInstanceKey]bool, error) {
-	out := map[databaseInstanceKey]bool{}
-	for _, root := range []string{
-		filepath.Join(paths.DataDir(), "services", engine),
-		filepath.Join(paths.ConfigDir(), "services", engine),
-	} {
-		entries, err := os.ReadDir(root)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			version := entry.Name()
-			if err := validateVersion(version); err != nil {
-				continue
-			}
-			if databaseDefaultInstanceExists(root, version, defaultConfigFile) {
-				out[databaseInstanceKey{Version: version}] = true
-			}
-			instanceRoot := filepath.Join(root, version, "instances")
-			instances, err := readVersionDirs(instanceRoot, validateInstance)
-			if err != nil {
-				return nil, err
-			}
-			for _, instance := range instances {
-				out[databaseInstanceKey{Version: version, Instance: instance}] = true
-			}
-		}
-	}
-
-	for _, unit := range databaseUnitNamesForUninstall(unitPrefix, validateVersion, validateInstance) {
-		token := strings.TrimSuffix(strings.TrimPrefix(unit, unitPrefix), ".service")
-		version, instance := splitDatabaseInstanceToken(token)
-		out[databaseInstanceKey{Version: version, Instance: instance}] = true
-	}
-	return out, nil
-}
-
-func databaseDefaultInstanceExists(root, version, defaultConfigFile string) bool {
-	if defaultConfigFile != "" {
-		if info, err := os.Stat(filepath.Join(root, version, defaultConfigFile)); err == nil && !info.IsDir() {
-			return true
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(root, version))
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if entry.Name() != "instances" {
-			return true
-		}
-	}
-	return false
-}
-
-func databaseUnitNamesForUninstall(prefix string, validateVersion, validateInstance func(string) error) []string {
-	var units []string
-	for _, unit := range supervisor.Defined(prefix + "*.service") {
-		token := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
-		version, instance := splitDatabaseInstanceToken(token)
-		if err := validateVersion(version); err != nil {
-			continue
-		}
-		if err := validateInstance(instance); err != nil {
-			continue
-		}
-		units = append(units, unit)
-	}
-	return units
-}
-
 func readVersionDirs(root string, validate func(string) error) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -259,17 +172,6 @@ func readVersionDirs(root string, validate func(string) error) ([]string, error)
 		}
 	}
 	return out, nil
-}
-
-func versionedUnitNamesForUninstall(prefix string, validate func(string) error) []string {
-	var units []string
-	for _, unit := range supervisor.Defined(prefix + "*.service") {
-		version := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
-		if err := validate(version); err == nil {
-			units = append(units, unit)
-		}
-	}
-	return units
 }
 
 // renderSpec is spec's systemd unit text.

@@ -141,3 +141,38 @@ func TestSpecRunsPreStartHooks(t *testing.T) {
 		t.Fatal("built a spec with no binary")
 	}
 }
+
+func TestInstanceFromUnitReadsUnitNamesBack(t *testing.T) {
+	mysql := MustBuiltin("mysql")
+	for unit, want := range map[string]Instance{
+		"routa-mysql@8.0.service":      {Version: "8.0"},
+		"routa-mysql@8.0_shop.service": {Version: "8.0", Name: "shop"},
+	} {
+		got, ok := mysql.InstanceFromUnit(unit)
+		if !ok || got.Version != want.Version || got.Name != want.Name {
+			t.Errorf("%s = %#v, %v", unit, got, ok)
+		}
+		if back := mysql.Unit(got); back != unit {
+			t.Errorf("%s round-trips to %s", unit, back)
+		}
+	}
+	for _, unit := range []string{"routa-mariadb@8.0.service", "routa-mysql@.service", "routa-mysql@8.0.timer", "routa-mysql.service"} {
+		if _, ok := mysql.InstanceFromUnit(unit); ok {
+			t.Errorf("read %s as a MySQL unit", unit)
+		}
+	}
+
+	// A plain version keeps its underscores.
+	meili := MustBuiltin("meilisearch")
+	if got, ok := meili.InstanceFromUnit("routa-meilisearch@1.12_rc.service"); !ok || got.Version != "1.12_rc" || got.Name != "" {
+		t.Errorf("meilisearch = %#v, %v", got, ok)
+	}
+
+	redis := MustBuiltin("redis")
+	if _, ok := redis.InstanceFromUnit("routa-redis.service"); !ok {
+		t.Error("did not read routa-redis.service")
+	}
+	if _, ok := redis.InstanceFromUnit("routa-redis@7.service"); ok {
+		t.Error("read a versioned unit for single-copy Redis")
+	}
+}
