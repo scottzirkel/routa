@@ -20,6 +20,8 @@ candidates = [
   "/usr/lib/mariadb/{version}/bin/mariadbd",
   "/usr/local/mariadb/{version}/bin/mariadbd",
   "/opt/mariadb/{version}/bin/mariadbd",
+  # Homebrew on macOS keeps versioned formulas out of PATH.
+  "/opt/homebrew/opt/mariadb@{version}/bin/mariadbd",
 ]
 fallbacks = ["mysqld"]
 

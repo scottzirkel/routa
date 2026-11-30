@@ -25,9 +25,22 @@ type Plan struct {
 	Warnings []string
 }
 
+// valetPath is a path in Valet's home: ~/.valet for valet-linux, or
+// ~/.config/valet for Laravel Valet on macOS when ~/.valet is missing.
 func valetPath(parts ...string) string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(append([]string{home, ".valet"}, parts...)...)
+	dir := filepath.Join(home, ".valet")
+	if _, err := os.Stat(dir); err != nil {
+		if mac := filepath.Join(home, ".config", "valet"); dirExists(mac) {
+			dir = mac
+		}
+	}
+	return filepath.Join(append([]string{dir}, parts...)...)
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func ReadConfig() (*ValetConfig, error) {

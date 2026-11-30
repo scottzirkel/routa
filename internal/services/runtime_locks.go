@@ -1,9 +1,12 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -235,6 +238,9 @@ func readPIDFile(path string) (int, bool, error) {
 }
 
 func procCmdline(pid int) (string, processState) {
+	if runtime.GOOS == "darwin" {
+		return psCmdline(pid)
+	}
 	dir := filepath.Join("/proc", strconv.Itoa(pid))
 	data, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 	if err != nil {
@@ -258,6 +264,24 @@ func procCmdline(pid int) (string, processState) {
 		if cmdline == "" {
 			return "", processUnknown
 		}
+	}
+	return cmdline, processAlive
+}
+
+// psCmdline asks ps for a process's command line, for systems without
+// /proc. ps exits non-zero when no process has the pid.
+func psCmdline(pid int) (string, processState) {
+	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return "", processGone
+		}
+		return "", processUnknown
+	}
+	cmdline := strings.TrimSpace(string(out))
+	if cmdline == "" {
+		return "", processUnknown
 	}
 	return cmdline, processAlive
 }

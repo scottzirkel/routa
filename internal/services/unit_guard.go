@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/scottzirkel/routa/internal/paths"
 )
 
 // databaseRepairCommands is the command a database runs before it starts to
@@ -37,7 +39,7 @@ func routaBinaryPath() string {
 		}
 	}
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
-		bin = resolved
+		bin = paths.StableBinary(resolved)
 	}
 	if !filepath.IsAbs(bin) {
 		return ""

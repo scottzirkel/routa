@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -119,8 +120,7 @@ func CopyPaths(src, dst string, plan, skip []string, out io.Writer) error {
 			continue
 		}
 		fmt.Fprintf(out, "  copy %s\n", p)
-		cmd := exec.Command("cp", "-a", "--reflink=auto", "--no-target-directory", from, to)
-		if msg, err := cmd.CombinedOutput(); err != nil {
+		if msg, err := copyTree(from, to); err != nil {
 			return fmt.Errorf("copy %s: %w: %s", p, err, strings.TrimSpace(string(msg)))
 		}
 		if err := repointSymlink(src, dst, to); err != nil {
@@ -199,10 +199,25 @@ func CopyFile(from, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	if msg, err := exec.Command("cp", "-a", "--reflink=auto", from, to).CombinedOutput(); err != nil {
+	if msg, err := copyTree(from, to); err != nil {
 		return fmt.Errorf("copy %s: %w: %s", from, err, strings.TrimSpace(string(msg)))
 	}
 	return nil
+}
+
+// copyTree copies a file or folder to a new path, sharing blocks with the
+// original where the filesystem can: reflinks on Linux, clones on APFS.
+func copyTree(from, to string) ([]byte, error) {
+	if runtime.GOOS == "darwin" {
+		// macOS cp has no --reflink. -c clones, and is retried as a plain
+		// copy where cloning is not possible, such as across volumes.
+		if msg, err := exec.Command("cp", "-a", "-c", from, to).CombinedOutput(); err == nil {
+			return msg, nil
+		}
+		_ = os.RemoveAll(to)
+		return exec.Command("cp", "-a", from, to).CombinedOutput()
+	}
+	return exec.Command("cp", "-a", "--reflink=auto", "--no-target-directory", from, to).CombinedOutput()
 }
 
 // StaleInstructionCopies lists the worktree's local agent instruction files

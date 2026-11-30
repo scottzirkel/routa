@@ -156,7 +156,7 @@ func TestWriteFPMConfigIncludesPerSitePoolWithoutCopyingEnv(t *testing.T) {
 	content := string(data)
 	for _, want := range []string{
 		"[routa-app]",
-		"listen = " + filepath.Join(os.Getenv("XDG_STATE_HOME"), "routa", "run", "php-fpm-8.4-app.sock"),
+		"listen = " + site.FPMSocketPath(site.Resolved{Kind: site.KindPHP, PHP: "8.4", Name: "app"}),
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("rendered config missing %q:\n%s", want, content)

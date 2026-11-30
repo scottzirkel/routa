@@ -552,8 +552,16 @@ func mysqlBinaryCandidates(version string) []string {
 		filepath.Join("/usr/local/mysql-"+major, "bin", "mysqld"),
 		filepath.Join("/usr/local/mysql", major, "bin", "mysqld"),
 		filepath.Join("/opt/mysql", major, "bin", "mysqld"),
+		homebrewFormulaBin("mysql", version, "mysqld"),
+		homebrewFormulaBin("mysql", major, "mysqld"),
 		MySQLBinaryName,
 	}
+}
+
+// homebrewFormulaBin is a program in a versioned Homebrew formula, such as
+// mysql@8.4, which Homebrew keeps out of PATH.
+func homebrewFormulaBin(formula, version, program string) string {
+	return filepath.Join("/opt/homebrew/opt", formula+"@"+version, "bin", program)
 }
 
 func mysqlClientCandidates(version string) []string {
@@ -567,6 +575,8 @@ func mysqlClientCandidates(version string) []string {
 		"mysql" + major,
 		managedBinaryPath("mysql", version, "mysql"),
 		managedBinaryPath("mysql", major, "mysql"),
+		homebrewFormulaBin("mysql", version, "mysql"),
+		homebrewFormulaBin("mysql", major, "mysql"),
 	}
 }
 

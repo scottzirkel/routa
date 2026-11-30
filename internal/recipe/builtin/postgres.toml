@@ -18,6 +18,8 @@ candidates = [
   "/usr/lib/postgresql/{version}/bin/postgres",
   "/usr/pgsql-{version}/bin/postgres",
   "/opt/postgresql/{version}/bin/postgres",
+  # Homebrew on macOS keeps versioned formulas out of PATH.
+  "/opt/homebrew/opt/postgresql@{version}/bin/postgres",
 ]
 
 [run]

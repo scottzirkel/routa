@@ -238,6 +238,9 @@ func (l Launchd) renderUnit(name string) (string, error) {
 			if exe, err = os.Executable(); err != nil {
 				return "", fmt.Errorf("find routa for %s's pre-start steps: %w", name, err)
 			}
+			if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+				exe = paths.StableBinary(resolved)
+			}
 		}
 		spec.Exec = []string{exe, "supervise", name}
 		spec.PreStart = nil

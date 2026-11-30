@@ -996,7 +996,7 @@ func TestWriteFragmentsRendersPHPSiteWithSocket(t *testing.T) {
 		"issuer internal {",
 		"lifetime 396d",
 		"root * " + strconv.Quote(docroot),
-		"php_fastcgi " + strconv.Quote("unix/"+filepath.Join(os.Getenv("XDG_STATE_HOME"), "routa", "run", "php-fpm-8.4-app.sock")) + " {",
+		"php_fastcgi " + strconv.Quote("unix/"+FPMSocketPath(Resolved{Kind: KindPHP, PHP: "8.4", Name: "app"})) + " {",
 		"env PHP_VALUE " + strconv.Quote("auto_prepend_file="+filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa", "routa-server-env.php")),
 		"file_server",
 	} {
@@ -1044,7 +1044,7 @@ func TestWriteFragmentsRendersPHPSiteWithSameSocketWhenEnvExists(t *testing.T) {
 	}
 
 	content := readFragment(t, "app")
-	want := "php_fastcgi " + strconv.Quote("unix/"+filepath.Join(os.Getenv("XDG_STATE_HOME"), "routa", "run", "php-fpm-8.4-app.sock"))
+	want := "php_fastcgi " + strconv.Quote("unix/"+FPMSocketPath(Resolved{Kind: KindPHP, PHP: "8.4", Name: "app"}))
 	if !strings.Contains(content, want) {
 		t.Fatalf("rendered fragment missing %q:\n%s", want, content)
 	}
@@ -1077,7 +1077,7 @@ func TestWriteFragmentsRendersValetDriverRouter(t *testing.T) {
 	content := readFragment(t, "app")
 	for _, want := range []string{
 		"root * " + strconv.Quote(filepath.Join(os.Getenv("XDG_DATA_HOME"), "routa")),
-		"php_fastcgi " + strconv.Quote("unix/"+filepath.Join(os.Getenv("XDG_STATE_HOME"), "routa", "run", "php-fpm-8.4-app.sock")) + " {",
+		"php_fastcgi " + strconv.Quote("unix/"+FPMSocketPath(Resolved{Kind: KindPHP, PHP: "8.4", Name: "app"})) + " {",
 		"env ROUTA_SITE_PATH " + strconv.Quote(project),
 		"env ROUTA_SITE_NAME " + strconv.Quote("app"),
 		"env ROUTA_DOCROOT " + strconv.Quote(docroot),
@@ -1282,7 +1282,7 @@ func TestWriteFragmentsRendersAliasWithDistinctPHPSocket(t *testing.T) {
 	}
 
 	content := readFragment(t, "api")
-	want := "php_fastcgi " + strconv.Quote("unix/"+filepath.Join(os.Getenv("XDG_STATE_HOME"), "routa", "run", "php-fpm-8.4-api.sock"))
+	want := "php_fastcgi " + strconv.Quote("unix/"+FPMSocketPath(Resolved{Kind: KindPHP, PHP: "8.4", Name: "api"}))
 	if !strings.Contains(content, want) {
 		t.Fatalf("rendered alias fragment missing %q:\n%s", want, content)
 	}
@@ -1554,4 +1554,20 @@ func resolvedByName(resolved []Resolved) map[string]Resolved {
 		out[r.Name] = r
 	}
 	return out
+}
+
+func TestFPMSocketPathStaysUnderTheLimit(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/s")
+	short := FPMSocketPath(Resolved{Kind: KindPHP, PHP: "8.4", Name: "shop"})
+	if short != "/s/routa/run/php-fpm-8.4-shop.sock" {
+		t.Fatalf("short name changed: %s", short)
+	}
+	long := Resolved{Kind: KindPHP, PHP: "8.4", Name: strings.Repeat("feature-branch-", 8)}
+	got := FPMSocketPath(long)
+	if len(got) > 103 || !strings.HasPrefix(got, "/s/routa/run/php-fpm-8.4-") {
+		t.Fatalf("long name socket = %s (%d bytes)", got, len(got))
+	}
+	if FPMSocketPath(long) != got {
+		t.Fatal("socket path is not stable")
+	}
 }

@@ -4,6 +4,7 @@
 package site
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -712,7 +713,14 @@ func siteAddress(s Resolved) string {
 
 func FPMSocketPath(s Resolved) string {
 	if s.Kind == KindPHP {
-		return filepath.Join(paths.RunDir(), fmt.Sprintf("php-fpm-%s-%s.sock", s.PHP, s.Name))
+		path := filepath.Join(paths.RunDir(), fmt.Sprintf("php-fpm-%s-%s.sock", s.PHP, s.Name))
+		if len(path) > paths.MaxSocketPath() {
+			// A long site name, such as a workspace's, would pass the
+			// system's limit; a short hash of it names the socket instead.
+			sum := sha256.Sum256([]byte(s.Name))
+			path = filepath.Join(paths.RunDir(), fmt.Sprintf("php-fpm-%s-%x.sock", s.PHP, sum[:6]))
+		}
+		return path
 	}
 	return filepath.Join(paths.RunDir(), fmt.Sprintf("php-fpm-%s.sock", s.PHP))
 }

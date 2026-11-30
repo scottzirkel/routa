@@ -35,6 +35,7 @@ var phpShimInstallCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("locate the routa binary: %w", err)
 		}
+		routaBin = paths.StableBinary(routaBin)
 		dir := shimDir()
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err

@@ -4,10 +4,13 @@ package stack
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 
 	"github.com/scottzirkel/routa/internal/caddyconf"
+	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -16,13 +19,23 @@ const (
 	CaddyUnit = "routa-caddy.service"
 )
 
-// caddyBin is where Caddy is installed.
-const caddyBin = "/usr/bin/caddy"
+// caddyBin is where Caddy is installed: the system package on Linux, or
+// wherever Homebrew put it on macOS.
+func caddyBin() string {
+	if runtime.GOOS != "darwin" {
+		return "/usr/bin/caddy"
+	}
+	if bin, err := exec.LookPath("caddy"); err == nil {
+		return paths.StableBinary(bin)
+	}
+	return "/opt/homebrew/bin/caddy"
+}
 
 // Specs are the DNS responder on dnsPort and Caddy, with routaBin as the
 // routa binary that serves DNS.
 func Specs(dnsPort int, routaBin string) []supervisor.Spec {
 	caddyfile := caddyconf.Path()
+	caddyBin := caddyBin()
 	return []supervisor.Spec{
 		{
 			Name:        DNSUnit,
@@ -49,7 +62,7 @@ func Write(dnsPort int) error {
 		return err
 	}
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
-		bin = resolved
+		bin = paths.StableBinary(resolved)
 	}
 	if err := supervisor.Write(Specs(dnsPort, bin)...); err != nil {
 		return err

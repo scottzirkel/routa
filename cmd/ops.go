@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -305,8 +306,16 @@ var openCmd = &cobra.Command{
 		}
 		url := siteURL(name)
 		fmt.Println(url)
-		return exec.Command("xdg-open", url).Start()
+		return exec.Command(openCommand(), url).Start()
 	},
+}
+
+// openCommand opens a URL in the default browser.
+func openCommand() string {
+	if runtime.GOOS == "darwin" {
+		return "open"
+	}
+	return "xdg-open"
 }
 
 func siteNameFromArgsOrCwd(args []string) (string, error) {

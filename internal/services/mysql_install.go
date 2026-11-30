@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +33,9 @@ func ManagedMySQLBinaryPath(version string) string {
 func InstallMySQL(ctx context.Context, spec string, out io.Writer) (*MySQLRelease, error) {
 	if err := ValidateMySQLVersion(spec); err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "darwin" {
+		return useHomebrewMySQL(spec, out)
 	}
 	if _, err := os.Stat(ManagedMySQLBinaryPath(spec)); err == nil {
 		fmt.Fprintf(out, "already installed mysql %s at %s\n", spec, ManagedMySQLBinaryPath(spec))
@@ -279,4 +283,19 @@ func versionLess(a, b string) bool {
 		return an < bn
 	}
 	return false
+}
+
+// useHomebrewMySQL finds MySQL from Homebrew on macOS. routa downloads
+// MySQL only for Linux so far.
+func useHomebrewMySQL(spec string, out io.Writer) (*MySQLRelease, error) {
+	bin, err := FindMySQLBinary(spec)
+	if err != nil {
+		formula := spec
+		if parts := strings.SplitN(spec, ".", 3); len(parts) >= 2 {
+			formula = parts[0] + "." + parts[1]
+		}
+		return nil, fmt.Errorf("MySQL %s is not installed. On macOS, install it with Homebrew: brew install mysql@%s\n%w", spec, formula, err)
+	}
+	fmt.Fprintf(out, "using mysql %s at %s\n", spec, bin)
+	return &MySQLRelease{Version: spec}, nil
 }

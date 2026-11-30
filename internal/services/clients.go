@@ -27,9 +27,15 @@ func FindDatabaseTools(engine, version string) (DatabaseTools, error) {
 			for _, v := range []string{version, majorVersionLabel(version)} {
 				dirs = append(dirs, filepath.Dir(managedBinaryPath("mysql", v, "mysql")))
 			}
+			for _, v := range []string{version, majorVersionLabel(version)} {
+				dirs = append(dirs, filepath.Dir(homebrewFormulaBin("mysql", v, "mysql")))
+			}
 		}
 		clients, dumps = []string{"mysql", "mariadb"}, []string{"mysqldump", "mariadb-dump"}
 	case "mariadb":
+		if version != "" {
+			dirs = append(dirs, filepath.Dir(homebrewFormulaBin("mariadb", version, "mariadb")))
+		}
 		clients, dumps = []string{"mariadb", "mysql"}, []string{"mariadb-dump", "mysqldump"}
 	case "postgres":
 		if version != "" {
