@@ -98,7 +98,7 @@ jobs:
           targets='[
             {"os":"linux","runner":"ubuntu-latest","arch":"x86_64","goarch":"amd64"},
             {"os":"linux","runner":"ubuntu-24.04-arm","arch":"aarch64","goarch":"arm64"},
-            {"os":"darwin","runner":"macos-14","arch":"aarch64","goarch":"arm64"}
+            {"os":"darwin","runner":"macos-15","arch":"aarch64","goarch":"arm64"}
           ]'
           builds='[]'
           for os in linux darwin; do
