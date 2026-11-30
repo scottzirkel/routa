@@ -108,17 +108,25 @@ func ParseVersion(s string) (Version, error) {
 	return v, nil
 }
 
-var verRE = regexp.MustCompile(`^php-(\d+)\.(\d+)\.(\d+)-(cli|fpm)-linux-(x86_64|aarch64)\.tar\.gz$`)
+var verRE = regexp.MustCompile(`^php-(\d+)\.(\d+)\.(\d+)-(cli|fpm)-((?:linux|darwin)-(?:x86_64|aarch64))\.tar\.gz$`)
 
 // FetchReleases lists the PHP builds published for this machine, oldest first.
 // routa's own build wins when both sources have a version. Losing one source is
 // not fatal: static-php.dev may disappear, and GitHub can be briefly down. A
 // failure to read routa's list is reported to warn, because installs then fall
-// back to older builds; only both failing is an error.
+// back to older builds; only both failing is an error. static-php.dev has no
+// macOS builds routa can use, so a Mac reads routa's list alone.
 func FetchReleases(ctx context.Context, warn io.Writer) ([]Release, error) {
-	arch, err := staticPHPArch()
+	platform, err := phpPlatform()
 	if err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "darwin" {
+		rels, err := fetchRoutaReleases(ctx, routaBuildsURL(), platform)
+		if err != nil {
+			return nil, fmt.Errorf("could not read routa's PHP builds: %w", err)
+		}
+		return rels, nil
 	}
 	type result struct {
 		rels []Release
@@ -126,10 +134,10 @@ func FetchReleases(ctx context.Context, warn io.Writer) ([]Release, error) {
 	}
 	own := make(chan result, 1)
 	go func() {
-		rels, err := fetchRoutaReleases(ctx, routaBuildsURL(), arch)
+		rels, err := fetchRoutaReleases(ctx, routaBuildsURL(), platform)
 		own <- result{rels, err}
 	}()
-	static, staticErr := fetchStaticPHPReleases(ctx, arch)
+	static, staticErr := fetchStaticPHPReleases(ctx, platform)
 	routa := <-own
 
 	if routa.err != nil && staticErr != nil {
@@ -151,16 +159,16 @@ func routaBuildsURL() string {
 	return defaultRoutaBuildsURL
 }
 
-func fetchRoutaReleases(ctx context.Context, base, arch string) ([]Release, error) {
+func fetchRoutaReleases(ctx context.Context, base, platform string) ([]Release, error) {
 	body, err := fetchIndex(ctx, base+"/"+routaBuildsIndex)
 	if err != nil {
 		return nil, err
 	}
 	defer body.Close()
-	return parseChecksums(body, base, arch)
+	return parseChecksums(body, base, platform)
 }
 
-func fetchStaticPHPReleases(ctx context.Context, arch string) ([]Release, error) {
+func fetchStaticPHPReleases(ctx context.Context, platform string) ([]Release, error) {
 	body, err := fetchIndex(ctx, bulkListURL)
 	if err != nil {
 		return nil, err
@@ -176,7 +184,7 @@ func fetchStaticPHPReleases(ctx context.Context, arch string) ([]Release, error)
 			files = append(files, publishedFile{name: e.Name})
 		}
 	}
-	return pairReleases(files, bulkBaseURL, arch, SourceStaticPHP), nil
+	return pairReleases(files, bulkBaseURL, platform, SourceStaticPHP), nil
 }
 
 func fetchIndex(ctx context.Context, url string) (io.ReadCloser, error) {
@@ -199,9 +207,10 @@ func fetchIndex(ctx context.Context, url string) (io.ReadCloser, error) {
 var sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // parseChecksums reads a sha256sum-format file ("<sum>  <name>" per line) into
-// releases. A line that is not a well-formed sum is skipped, so a build never
-// appears without the checksum its download is verified against.
-func parseChecksums(r io.Reader, base, arch string) ([]Release, error) {
+// releases for platform (such as "linux-x86_64"). A line that is not a
+// well-formed sum is skipped, so a build never appears without the checksum its
+// download is verified against.
+func parseChecksums(r io.Reader, base, platform string) ([]Release, error) {
 	var files []publishedFile
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
@@ -219,7 +228,7 @@ func parseChecksums(r io.Reader, base, arch string) ([]Release, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	return pairReleases(files, base, arch, SourceRouta), nil
+	return pairReleases(files, base, platform, SourceRouta), nil
 }
 
 type publishedFile struct {
@@ -227,13 +236,13 @@ type publishedFile struct {
 	sha256 string
 }
 
-// pairReleases matches each version's CLI and FPM archives for arch. A version
-// missing either one is left out, since an install needs both.
-func pairReleases(files []publishedFile, base, arch string, source Source) []Release {
+// pairReleases matches each version's CLI and FPM archives for platform. A
+// version missing either one is left out, since an install needs both.
+func pairReleases(files []publishedFile, base, platform string, source Source) []Release {
 	byVer := map[Version]*Release{}
 	for _, f := range files {
 		m := verRE.FindStringSubmatch(f.name)
-		if m == nil || m[5] != arch {
+		if m == nil || m[5] != platform {
 			continue
 		}
 		maj, _ := strconv.Atoi(m[1])
@@ -283,6 +292,21 @@ func mergeReleases(preferred, fallback []Release) []Release {
 
 func sortReleases(rels []Release) {
 	sort.Slice(rels, func(i, j int) bool { return rels[i].Version.Less(rels[j].Version) })
+}
+
+// phpPlatform names this machine's builds the way the archives do, such as
+// "linux-x86_64" or "darwin-aarch64".
+func phpPlatform() (string, error) {
+	arch, err := staticPHPArch()
+	if err != nil {
+		return "", err
+	}
+	switch runtime.GOOS {
+	case "linux", "darwin":
+		return runtime.GOOS + "-" + arch, nil
+	default:
+		return "", fmt.Errorf("no PHP builds for %s", runtime.GOOS)
+	}
 }
 
 func staticPHPArch() (string, error) {

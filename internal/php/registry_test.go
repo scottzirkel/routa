@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,7 @@ func TestParseChecksumsPairsCLIAndFPMForArch(t *testing.T) {
 		"",
 	}, "\n")
 
-	rels, err := parseChecksums(strings.NewReader(index), "https://example.test/builds", "x86_64")
+	rels, err := parseChecksums(strings.NewReader(index), "https://example.test/builds", "linux-x86_64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,39 @@ func TestParseChecksumsPairsCLIAndFPMForArch(t *testing.T) {
 	}
 	if rels[0] != want {
 		t.Fatalf("release = %#v\nwant %#v", rels[0], want)
+	}
+}
+
+func TestParseChecksumsKeepsMacAndLinuxBuildsApart(t *testing.T) {
+	index := strings.Join([]string{
+		sumA + "  php-8.5.13-cli-linux-aarch64.tar.gz",
+		sumB + "  php-8.5.13-fpm-linux-aarch64.tar.gz",
+		sumA + "  php-8.4.20-cli-darwin-aarch64.tar.gz",
+		sumB + "  php-8.4.20-fpm-darwin-aarch64.tar.gz",
+	}, "\n")
+
+	mac, err := parseChecksums(strings.NewReader(index), "https://example.test/builds", "darwin-aarch64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mac) != 1 || mac[0].Version != (Version{8, 4, 20}) || !strings.HasSuffix(mac[0].FPMURL, "php-8.4.20-fpm-darwin-aarch64.tar.gz") {
+		t.Fatalf("mac releases = %#v", mac)
+	}
+	linux, err := parseChecksums(strings.NewReader(index), "https://example.test/builds", "linux-aarch64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(linux) != 1 || linux[0].Version != (Version{8, 5, 13}) {
+		t.Fatalf("linux releases = %#v", linux)
+	}
+}
+
+// skipWithoutStaticPHP skips tests of the static-php.dev fallback where
+// routa does not use it.
+func skipWithoutStaticPHP(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("static-php.dev has no macOS builds routa uses")
 	}
 }
 
@@ -74,7 +108,7 @@ func TestMergeReleasesPrefersFirstListAndSorts(t *testing.T) {
 // value for either makes that source answer 404.
 func fakeSources(t *testing.T, sums []string, listing []string) {
 	t.Helper()
-	arch, err := staticPHPArch()
+	platform, err := phpPlatform()
 	if err != nil {
 		t.Skip(err)
 	}
@@ -84,7 +118,7 @@ func fakeSources(t *testing.T, sums []string, listing []string) {
 			return
 		}
 		for _, line := range sums {
-			fmt.Fprintln(w, strings.ReplaceAll(line, "ARCH", arch))
+			fmt.Fprintln(w, strings.ReplaceAll(line, "linux-ARCH", platform))
 		}
 	}))
 	t.Cleanup(routa.Close)
@@ -95,7 +129,7 @@ func fakeSources(t *testing.T, sums []string, listing []string) {
 		}
 		var entries []string
 		for _, name := range listing {
-			entries = append(entries, fmt.Sprintf(`{"name":%q,"is_dir":false}`, strings.ReplaceAll(name, "ARCH", arch)))
+			entries = append(entries, fmt.Sprintf(`{"name":%q,"is_dir":false}`, strings.ReplaceAll(name, "linux-ARCH", platform)))
 		}
 		fmt.Fprintf(w, "[%s]", strings.Join(entries, ","))
 	}))
@@ -108,6 +142,7 @@ func fakeSources(t *testing.T, sums []string, listing []string) {
 }
 
 func TestFetchReleasesMergesBothSources(t *testing.T) {
+	skipWithoutStaticPHP(t)
 	fakeSources(t,
 		[]string{sumA + "  php-8.5.13-cli-linux-ARCH.tar.gz", sumB + "  php-8.5.13-fpm-linux-ARCH.tar.gz"},
 		[]string{"php-8.5.8-cli-linux-ARCH.tar.gz", "php-8.5.8-fpm-linux-ARCH.tar.gz"},
@@ -133,6 +168,7 @@ func TestFetchReleasesMergesBothSources(t *testing.T) {
 }
 
 func TestFetchReleasesWarnsAndFallsBackWhenRoutaBuildsAreUnreachable(t *testing.T) {
+	skipWithoutStaticPHP(t)
 	fakeSources(t, nil, []string{"php-8.5.8-cli-linux-ARCH.tar.gz", "php-8.5.8-fpm-linux-ARCH.tar.gz"})
 	var warn bytes.Buffer
 	rels, err := FetchReleases(context.Background(), &warn)

@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build routa's own PHP for Linux: the CLI, PHP-FPM, and the shared extensions
-# routa manages (Xdebug, pcov), all from one static-php-cli compile per version.
+# Build routa's own PHP for Linux or macOS: the CLI, PHP-FPM, and the shared
+# extensions routa manages (Xdebug, pcov), all from one static-php-cli compile
+# per version.
 #
-# static-php-cli's glibc toolchain links glibc dynamically, so both binaries can
-# load shared extensions. That is the difference from the old dl.static-php.dev
-# gnu-bulk builds, which linked glibc statically and could load nothing.
+# On Linux, static-php-cli's glibc toolchain (in Docker) links glibc
+# dynamically, so both binaries can load shared extensions. That is the
+# difference from the old dl.static-php.dev gnu-bulk builds, which linked glibc
+# statically and could load nothing. On macOS, static-php-cli builds natively
+# with Homebrew's build tools, and the binaries link only macOS's own libraries.
 #
 # Usage:
 #   scripts/build-php-artifacts.sh 8.5            # latest 8.5 patch, per php.net
 #   scripts/build-php-artifacts.sh 8.5.13 8.6.0   # exact patches
 #
-# Writes to dist/:
-#   php-<ver>-cli-linux-<arch>.tar.gz     php
-#   php-<ver>-fpm-linux-<arch>.tar.gz     php-fpm
-#   php-<ver>-linux-<arch>.sha256         checksums for the two archives above
-#   routa_php_<ext>_<ver>_linux_<goarch>.tar.gz   one per shared extension
+# Writes to dist/, with <os> linux or darwin:
+#   php-<ver>-cli-<os>-<arch>.tar.gz     php
+#   php-<ver>-fpm-<os>-<arch>.tar.gz     php-fpm
+#   php-<ver>-<os>-<arch>.sha256         checksums for the two archives above
+#   routa_php_<ext>_<ver>_<os>_<goarch>.tar.gz   one per shared extension
 #
-# The PHP archive names match the old gnu-bulk channel, so routa reads both
-# sources with the same parser.
+# The Linux PHP archive names match the old gnu-bulk channel, so routa reads
+# both sources with the same parser.
 
 cd "$(dirname "$0")/.."
 repo="$PWD"
@@ -28,6 +31,15 @@ if (($# == 0)); then
 	echo "usage: $(basename "$0") <php-version>...   # e.g. 8.5 or 8.5.13" >&2
 	exit 1
 fi
+
+case "$(uname -s)" in
+	Linux) os="linux" ;;
+	Darwin) os="darwin" ;;
+	*)
+		echo "unsupported system: $(uname -s)" >&2
+		exit 1
+		;;
+esac
 
 case "$(uname -m)" in
 	x86_64)
@@ -88,6 +100,29 @@ resolve_version() {
 	echo "$resolved"
 }
 
+# spc is static-php-cli's command: its glibc Docker wrapper on Linux, or its
+# own macOS program, which builds natively.
+spc="bin/spc-gnu-docker"
+if [[ "$os" == "darwin" ]]; then
+	spc="./spc"
+fi
+
+# fetch_spc puts static-php-cli at $spc_ref into $1.
+fetch_spc() {
+	local dir="$1"
+	if [[ "$os" == "darwin" ]]; then
+		mkdir -p "$dir"
+		curl -fsSL "https://github.com/crazywhalecc/static-php-cli/releases/download/${spc_ref}/spc-macos-${arch}.tar.gz" |
+			tar -xz -C "$dir" spc
+		chmod +x "$dir/spc"
+		# Install the Homebrew build tools static-php-cli needs.
+		(cd "$dir" && ./spc doctor --auto-fix)
+		return
+	fi
+	git clone --quiet --depth=1 --branch "$spc_ref" "$spc_repo" "$dir"
+	chmod +x "$dir/bin/spc-gnu-docker"
+}
+
 # spc_build compiles PHP with the given shared extensions (comma separated, may
 # be empty). Run from inside a static-php-cli checkout.
 spc_build() {
@@ -99,8 +134,41 @@ spc_build() {
 	if [[ ",$shared_list," == *",xdebug,"* ]]; then
 		pins+=(--custom-url="xdebug:https://pecl.php.net/get/xdebug-${xdebug_version}.tgz")
 	fi
-	bin/spc-gnu-docker download --with-php="$version" --for-extensions="$wanted" "${pins[@]}" --prefer-pre-built --retry=2 &&
-		bin/spc-gnu-docker build "$extensions" --build-cli --build-fpm ${shared_list:+--build-shared="$shared_list"} --debug
+	# ${pins[@]+...} keeps an empty array from tripping set -u in macOS's bash 3.2.
+	"$spc" download --with-php="$version" --for-extensions="$wanted" ${pins[@]+"${pins[@]}"} --prefer-pre-built --retry=2 &&
+		"$spc" build "$extensions" --build-cli --build-fpm ${shared_list:+--build-shared="$shared_list"} --debug
+}
+
+# check_linkage fails when a binary could not load shared extensions or needs
+# libraries a user would have to install.
+check_linkage() {
+	local bin="$1" extra
+	if [[ "$os" == "darwin" ]]; then
+		# macOS has no static libc, so every binary can load extensions. A
+		# self-contained one links only libraries that ship with macOS.
+		extra="$(otool -L "buildroot/bin/$bin" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
+		if [[ -n "$extra" ]]; then
+			echo "buildroot/bin/$bin links libraries outside macOS: $extra" >&2
+			return 1
+		fi
+		return 0
+	fi
+	# No ELF interpreter means libc is linked statically, and such a binary
+	# refuses every shared extension. That is the exact failure these builds
+	# exist to fix. (Process substitution, not a pipe: grep -q exiting early
+	# would fail a pipe under pipefail.)
+	if ! LC_ALL=C grep -qa "ld-linux" < <(head -c 4096 "buildroot/bin/$bin"); then
+		echo "buildroot/bin/$bin is not dynamically linked; it cannot load shared extensions" >&2
+		return 1
+	fi
+}
+
+sha256() {
+	if command -v sha256sum >/dev/null; then
+		sha256sum "$@"
+	else
+		shasum -a 256 "$@"
+	fi
 }
 
 # package_bins checks the two binaries before archiving them, so a build that
@@ -112,14 +180,7 @@ package_bins() {
 			echo "build produced no buildroot/bin/$bin" >&2
 			return 1
 		fi
-		# No ELF interpreter means libc is linked statically, and such a binary
-		# refuses every shared extension. That is the exact failure these builds
-		# exist to fix. (Process substitution, not a pipe: grep -q exiting early
-		# would fail a pipe under pipefail.)
-		if ! LC_ALL=C grep -qa "ld-linux" < <(head -c 4096 "buildroot/bin/$bin"); then
-			echo "buildroot/bin/$bin is not dynamically linked; it cannot load shared extensions" >&2
-			return 1
-		fi
+		check_linkage "$bin" || return 1
 	done
 	got="$(buildroot/bin/php -n -r 'echo PHP_VERSION;')"
 	if [[ "$got" != "$version" ]]; then
@@ -131,12 +192,12 @@ package_bins() {
 		echo "built php-fpm does not report PHP $version: ${got%%$'\n'*}" >&2
 		return 1
 	fi
-	tar -C buildroot/bin -czf "$dist/php-${version}-cli-linux-${arch}.tar.gz" php
-	tar -C buildroot/bin -czf "$dist/php-${version}-fpm-linux-${arch}.tar.gz" php-fpm
+	tar -C buildroot/bin -czf "$dist/php-${version}-cli-${os}-${arch}.tar.gz" php
+	tar -C buildroot/bin -czf "$dist/php-${version}-fpm-${os}-${arch}.tar.gz" php-fpm
 	(
 		cd "$dist"
-		sha256sum "php-${version}-cli-linux-${arch}.tar.gz" "php-${version}-fpm-linux-${arch}.tar.gz" \
-			> "php-${version}-linux-${arch}.sha256"
+		sha256 "php-${version}-cli-${os}-${arch}.tar.gz" "php-${version}-fpm-${os}-${arch}.tar.gz" \
+			> "php-${version}-${os}-${arch}.sha256"
 	)
 }
 
@@ -163,10 +224,12 @@ package_ext() {
 		echo "  warning: the built CLI could not load ${ext}.so" >&2
 		return 1
 	fi
-	tar -C buildroot/modules -czf "$dist/routa_php_${ext}_${version}_linux_${asset_arch}.tar.gz" "${ext}.so"
+	tar -C buildroot/modules -czf "$dist/routa_php_${ext}_${version}_${os}_${asset_arch}.tar.gz" "${ext}.so"
 }
 
 mkdir -p "$dist" "$work"
+# Keep macOS's tar from adding ._ resource files to the archives.
+export COPYFILE_DISABLE=1
 
 for spec in "$@"; do
 	version="$(resolve_version "$spec")"
@@ -175,15 +238,14 @@ for spec in "$@"; do
 		echo "cannot remove $build_dir; an earlier Docker build left root-owned files there. Remove it with sudo." >&2
 		exit 1
 	fi
-	git clone --quiet --depth=1 --branch "$spc_ref" "$spc_repo" "$build_dir"
-	chmod +x "$build_dir/bin/spc-gnu-docker"
+	fetch_spc "$build_dir"
 
-	echo "building PHP $version (shared: ${shared:-none}) for linux/$arch"
+	echo "building PHP $version (shared: ${shared:-none}) for $os/$arch"
 	(
 		cd "$build_dir"
 		if [[ -n "$shared" ]] && spc_build "$shared"; then
 			package_bins
-			for ext in "${shared_exts[@]}"; do
+			for ext in ${shared_exts[@]+"${shared_exts[@]}"}; do
 				package_ext "$ext" || true
 			done
 			exit 0
@@ -194,7 +256,7 @@ for spec in "$@"; do
 		# the binaries from the first compile that works.
 		[[ -n "$shared" ]] && echo "  warning: combined build failed for PHP $version; retrying one shared extension at a time" >&2
 		have_bins=false
-		for ext in "${shared_exts[@]}"; do
+		for ext in ${shared_exts[@]+"${shared_exts[@]}"}; do
 			if ! spc_build "$ext"; then
 				echo "  warning: ${ext} did not build for PHP $version; skipping it" >&2
 				continue
@@ -214,6 +276,6 @@ done
 
 shopt -s nullglob
 echo "wrote to $dist:"
-for f in "$dist"/php-*-linux-"$arch".* "$dist"/routa_php_*_linux_"$asset_arch".tar.gz; do
+for f in "$dist"/php-*-"$os"-"$arch".* "$dist"/routa_php_*_"$os"_"$asset_arch".tar.gz; do
 	echo "  ${f##*/}"
 done

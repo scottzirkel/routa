@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -187,7 +188,7 @@ func TestInstallExtensionDownloadsSharedExtension(t *testing.T) {
 		t.Run(ext.Name, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			archive := testTarGz(t, ext.Name+" so")
-			want := fmt.Sprintf("routa_php_%s_8.4.20_linux_", ext.Name)
+			want := fmt.Sprintf("routa_php_%s_8.4.20_%s_", ext.Name, runtime.GOOS)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !strings.Contains(r.URL.Path, want) {
 					t.Errorf("path = %s, want one containing %s", r.URL.Path, want)

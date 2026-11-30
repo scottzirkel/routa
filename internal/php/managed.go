@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
@@ -109,6 +110,6 @@ func extensionArchiveURL(ext ManagedExtension, version Version) (string, error) 
 	if base == "" {
 		base = "https://github.com/scottzirkel/routa/releases/download/php-extensions"
 	}
-	name := fmt.Sprintf("routa_php_%s_%s_linux_%s.tar.gz", ext.Name, version, arch)
+	name := fmt.Sprintf("routa_php_%s_%s_%s_%s.tar.gz", ext.Name, version, runtime.GOOS, arch)
 	return base + "/" + name, nil
 }

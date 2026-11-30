@@ -1,9 +1,10 @@
 name: php builds
 
-# Builds routa's own Linux PHP (CLI, PHP-FPM, Xdebug, pcov) with static-php-cli
-# and publishes it to the php-builds release, which `routa php install` reads.
-# The weekly run asks php.net for the newest patch of each version in
-# SCHEDULED_VERSIONS and builds only the ones not published yet.
+# Builds routa's own PHP (CLI, PHP-FPM, Xdebug, pcov) for Linux and Apple
+# Silicon Macs with static-php-cli, and publishes it to the php-builds release,
+# which `routa php install` reads. The weekly run asks php.net for the newest
+# patch of each version in SCHEDULED_VERSIONS (Linux) and MAC_SCHEDULED_VERSIONS
+# (macOS) and builds only the ones not published yet.
 
 on:
   schedule:
@@ -14,6 +15,11 @@ on:
         description: Space-separated PHP versions; a minor version such as 8.5 means its newest patch
         required: true
         default: "8.5"
+      platforms:
+        description: Which systems to build for
+        type: choice
+        options: [linux, darwin, linux darwin]
+        default: linux
       rebuild:
         description: Build again even if the version is already published
         type: boolean
@@ -33,63 +39,97 @@ env:
   # routa before v1.12 looks for Xdebug here; keep it in sync while it exists.
   LEGACY_XDEBUG_TAG: php-xdebug
   SCHEDULED_VERSIONS: "8.5"
+  # Macs start with the versions co-workers' projects use today.
+  MAC_SCHEDULED_VERSIONS: "8.3 8.4 8.5"
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      versions: ${{ steps.plan.outputs.versions }}
+      builds: ${{ steps.plan.outputs.builds }}
     steps:
       - name: Pick versions to build
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          REQUESTED: ${{ inputs.versions || env.SCHEDULED_VERSIONS }}
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSIONS: ${{ inputs.versions }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
           REBUILD: ${{ inputs.rebuild || false }}
         run: |
           set -euo pipefail
+          # A manual run builds its versions for the systems it names; the
+          # weekly run builds each system's scheduled versions.
+          linux_requested="$SCHEDULED_VERSIONS"
+          mac_requested="$MAC_SCHEDULED_VERSIONS"
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            linux_requested=""
+            mac_requested=""
+            if [[ " $INPUT_PLATFORMS " == *" linux "* ]]; then
+              linux_requested="$INPUT_VERSIONS"
+            fi
+            if [[ " $INPUT_PLATFORMS " == *" darwin "* ]]; then
+              mac_requested="$INPUT_VERSIONS"
+            fi
+          fi
           gh release view "$BUILDS_TAG" >/dev/null 2>&1 ||
             gh release create "$BUILDS_TAG" --title "PHP builds" \
-              --notes "routa's own Linux PHP builds, made with static-php-cli. \`routa php install\` reads SHA256SUMS from this release."
+              --notes "routa's own Linux and macOS PHP builds, made with static-php-cli. \`routa php install\` reads SHA256SUMS from this release."
           gh release view "$EXTENSIONS_TAG" >/dev/null 2>&1 ||
             gh release create "$EXTENSIONS_TAG" --title "PHP shared extension artifacts" \
               --notes "routa-managed Xdebug and pcov shared extensions for routa's PHP builds."
           published="$(gh release view "$BUILDS_TAG" --json assets --jq '.assets[].name')"
 
-          build=()
-          for spec in $REQUESTED; do
-            version="$spec"
+          # resolve turns "8.5" into the newest 8.5 patch php.net has released.
+          resolve() {
+            local spec="$1" version="$1"
             if [[ "$spec" =~ ^[0-9]+\.[0-9]+$ ]]; then
               version="$(curl -fsSL "https://www.php.net/releases/index.php?json&version=$spec" | jq -r '.version // empty')"
             fi
             if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::php.net lists no release for PHP $spec"
-              exit 1
+              echo "::error::php.net lists no release for PHP $spec" >&2
+              return 1
             fi
-            if [[ "$REBUILD" != "true" ]] &&
-              grep -qx "php-$version-linux-x86_64.sha256" <<< "$published" &&
-              grep -qx "php-$version-linux-aarch64.sha256" <<< "$published"; then
-              echo "PHP $version is already published"
-              continue
+            echo "$version"
+          }
+
+          # Each build is one PHP version on one runner.
+          targets='[
+            {"os":"linux","runner":"ubuntu-latest","arch":"x86_64","goarch":"amd64"},
+            {"os":"linux","runner":"ubuntu-24.04-arm","arch":"aarch64","goarch":"arm64"},
+            {"os":"darwin","runner":"macos-14","arch":"aarch64","goarch":"arm64"}
+          ]'
+          builds='[]'
+          for os in linux darwin; do
+            requested="$linux_requested"
+            if [[ "$os" == darwin ]]; then
+              requested="$mac_requested"
             fi
-            echo "PHP $version will be built"
-            build+=("$version")
+            for spec in $requested; do
+              version="$(resolve "$spec")"
+              while read -r target; do
+                arch="$(jq -r .arch <<< "$target")"
+                if [[ "$REBUILD" != "true" ]] && grep -qx "php-$version-$os-$arch.sha256" <<< "$published"; then
+                  echo "PHP $version for $os/$arch is already published"
+                  continue
+                fi
+                echo "PHP $version for $os/$arch will be built"
+                builds="$(jq -c --arg v "$version" --argjson t "$target" '. + [$t + {version: $v}]' <<< "$builds")"
+              done < <(jq -c --arg os "$os" '.[] | select(.os == $os)' <<< "$targets")
+            done
           done
-          echo "versions=$(printf '%s\n' "${build[@]}" | jq -Rnc '[inputs | select(length > 0)]')" >> "$GITHUB_OUTPUT"
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
-    if: needs.plan.outputs.versions != '[]'
+    if: needs.plan.outputs.builds != '[]'
     strategy:
       fail-fast: false
       matrix:
-        version: ${{ fromJSON(needs.plan.outputs.versions) }}
-        target:
-          - { runner: ubuntu-latest, arch: x86_64, goarch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: aarch64, goarch: arm64 }
-    name: PHP ${{ matrix.version }} ${{ matrix.target.arch }}
-    runs-on: ${{ matrix.target.runner }}
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    name: PHP ${{ matrix.version }} ${{ matrix.os }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
@@ -104,29 +144,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ matrix.version }}
-          ARCH: ${{ matrix.target.arch }}
-          GOARCH: ${{ matrix.target.goarch }}
+          OS: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+          GOARCH: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
           shopt -s nullglob
-          exts=(dist/routa_php_*_"${VERSION}"_linux_"${GOARCH}".tar.gz)
+          exts=(dist/routa_php_*_"${VERSION}"_"${OS}"_"${GOARCH}".tar.gz)
           if ((${#exts[@]})); then
             gh release upload "$EXTENSIONS_TAG" "${exts[@]}" --clobber
           fi
           xdebug="dist/routa_php_xdebug_${VERSION}_linux_${GOARCH}.tar.gz"
-          if [[ -f "$xdebug" ]] && gh release view "$LEGACY_XDEBUG_TAG" >/dev/null 2>&1; then
+          if [[ "$OS" == linux && -f "$xdebug" ]] && gh release view "$LEGACY_XDEBUG_TAG" >/dev/null 2>&1; then
             gh release upload "$LEGACY_XDEBUG_TAG" "$xdebug" --clobber
           fi
           gh release upload "$BUILDS_TAG" \
-            "dist/php-${VERSION}-cli-linux-${ARCH}.tar.gz" \
-            "dist/php-${VERSION}-fpm-linux-${ARCH}.tar.gz" --clobber
+            "dist/php-${VERSION}-cli-${OS}-${ARCH}.tar.gz" \
+            "dist/php-${VERSION}-fpm-${OS}-${ARCH}.tar.gz" --clobber
           # Upload the checksum file last: it is what marks this build as published.
-          gh release upload "$BUILDS_TAG" "dist/php-${VERSION}-linux-${ARCH}.sha256" --clobber
+          gh release upload "$BUILDS_TAG" "dist/php-${VERSION}-${OS}-${ARCH}.sha256" --clobber
 
   index:
     needs: [plan, build]
     # Index whatever did publish, even if one architecture failed.
-    if: always() && needs.plan.outputs.versions != '[]'
+    if: always() && needs.plan.outputs.builds != '[]'
     runs-on: ubuntu-latest
     steps:
       - name: Rebuild SHA256SUMS
@@ -137,7 +178,7 @@ jobs:
           set -euo pipefail
           mkdir sums
           cd sums
-          gh release download "$BUILDS_TAG" --pattern 'php-*-linux-*.sha256'
-          cat php-*-linux-*.sha256 | sort -k2 > SHA256SUMS
+          gh release download "$BUILDS_TAG" --pattern 'php-*.sha256'
+          cat php-*.sha256 | sort -k2 > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$BUILDS_TAG" SHA256SUMS --clobber
