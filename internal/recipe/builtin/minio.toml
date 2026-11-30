@@ -10,6 +10,7 @@ flag = "--address"
 
 [ports.console]
 default = 9001
+title = "console"
 flag = "--console-address"
 
 [program]

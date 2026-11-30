@@ -21,6 +21,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/php"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
 	"github.com/scottzirkel/routa/internal/stack"
@@ -319,153 +320,50 @@ func servicesCmd() tea.Cmd {
 
 func collectOptionalServices() ([]optionalService, error) {
 	out := []optionalService{}
-	add := func(name, unit, ports, dataDir string) {
-		out = append(out, optionalService{
-			Name:    name,
-			Unit:    unit,
-			Ports:   ports,
-			DataDir: dataDir,
-			Active:  supervisor.IsActive(unit),
-		})
-	}
-
-	if serviceExists(services.RedisUnitName, services.RedisDataDir(), services.RedisConfigPath()) {
-		port, err := services.RedisConfiguredPort()
+	for _, r := range services.Recipes() {
+		instances, err := services.InstalledInstances(r)
 		if err != nil {
 			return nil, err
 		}
-		add("redis", services.RedisUnitName, port, services.RedisDataDir())
+		for _, inst := range instances {
+			unit := r.Unit(inst)
+			out = append(out, optionalService{
+				Name:    optionalServiceName(r, inst),
+				Unit:    unit,
+				Ports:   portsText(services.ConfiguredPorts(r, inst)),
+				DataDir: r.DataDir(inst),
+				Active:  supervisor.IsActive(unit),
+			})
+		}
 	}
-	if serviceExists(services.MailpitUnitName, services.MailpitDataDir(), "") {
-		web := unitFlagPort(services.MailpitUnitName, "--listen", services.MailpitWebPort)
-		smtp := unitFlagPort(services.MailpitUnitName, "--smtp", services.MailpitSMTPPort)
-		add("mailpit", services.MailpitUnitName, "web "+web+", smtp "+smtp, services.MailpitDataDir())
-	}
-
-	mariadbInstances, err := services.InstalledMariaDBInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range mariadbInstances {
-		port := configPort(services.MariaDBConfigPathForInstance(instance.Version, instance.Instance), services.MariaDBDefaultPort)
-		add(databaseServiceName("mariadb", instance.Version, instance.Instance), instance.Unit, port, instance.DataDir)
-	}
-	mysqlInstances, err := services.InstalledMySQLInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range mysqlInstances {
-		port := configPort(services.MySQLConfigPathForInstance(instance.Version, instance.Instance), services.MySQLDefaultPort)
-		add(databaseServiceName("mysql", instance.Version, instance.Instance), instance.Unit, port, instance.DataDir)
-	}
-	postgresInstances, err := services.InstalledPostgresInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range postgresInstances {
-		port := configPort(services.PostgresConfigPathForInstance(instance.Version, instance.Instance), services.PostgresDefaultPort)
-		add(databaseServiceName("postgres", instance.Version, instance.Instance), instance.Unit, port, instance.DataDir)
-	}
-
-	meiliInstances, err := services.InstalledMeilisearchInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range meiliInstances {
-		port := unitFlagPort(instance.Unit, "--http-addr", services.MeilisearchDefaultPort)
-		add("meilisearch "+instance.Version, instance.Unit, port, instance.DataDir)
-	}
-	typesenseInstances, err := services.InstalledTypesenseInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range typesenseInstances {
-		port := unitFlagPort(instance.Unit, "--api-port", services.TypesenseDefaultPort)
-		add("typesense "+instance.Version, instance.Unit, port, instance.DataDir)
-	}
-	minioInstances, err := services.InstalledMinIOInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, instance := range minioInstances {
-		api := unitFlagPort(instance.Unit, "--address", services.MinIODefaultPort)
-		console := unitFlagPort(instance.Unit, "--console-address", services.MinIODefaultConsolePort)
-		add("minio "+instance.Version, instance.Unit, "api "+api+", console "+console, instance.DataDir)
-	}
-
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
-func serviceExists(unit, dataDir, configPath string) bool {
-	for _, path := range append(supervisor.DefinitionPaths(unit), dataDir, configPath) {
-		if path == "" {
-			continue
-		}
-		if _, err := os.Stat(path); err == nil {
-			return true
-		}
+// optionalServiceName is how the services list names an instance, such as
+// "redis", "meilisearch 1.12", or "mysql 8.0/shop".
+func optionalServiceName(r *recipe.Recipe, inst recipe.Instance) string {
+	name := r.Name
+	if inst.Version != "" {
+		name += " " + inst.Version
 	}
-	return false
+	if inst.Name != "" {
+		name += "/" + inst.Name
+	}
+	return name
 }
 
-func databaseServiceName(engine, version, instance string) string {
-	if instance == "" {
-		return engine + " " + version
+// portsText lists an instance's ports: the port alone when it has one,
+// otherwise each with its label, such as "web 8025, smtp 1025".
+func portsText(ports []services.PortSetting) string {
+	if len(ports) == 1 {
+		return ports[0].Port
 	}
-	return engine + " " + version + "/" + instance
-}
-
-func configPort(path, fallback string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fallback
+	parts := make([]string, len(ports))
+	for i, p := range ports {
+		parts[i] = p.Label + " " + p.Port
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			fields := strings.Fields(line)
-			if len(fields) == 2 && fields[0] == "port" {
-				return strings.Trim(fields[1], `"'`)
-			}
-			continue
-		}
-		if strings.TrimSpace(key) == "port" {
-			return strings.Trim(strings.TrimSpace(value), `"'`)
-		}
-	}
-	return fallback
-}
-
-func unitFlagPort(unit, flag, fallback string) string {
-	args, err := supervisor.ExecArgs(unit)
-	if err != nil {
-		return fallback
-	}
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == flag {
-			return portFromAddr(args[i+1], fallback)
-		}
-	}
-	return fallback
-}
-
-func portFromAddr(addr, fallback string) string {
-	addr = strings.Trim(addr, `"'`)
-	if addr == "" {
-		return fallback
-	}
-	if _, port, err := net.SplitHostPort(addr); err == nil {
-		return port
-	}
-	if i := strings.LastIndex(addr, ":"); i >= 0 && i < len(addr)-1 {
-		return addr[i+1:]
-	}
-	return addr
+	return strings.Join(parts, ", ")
 }
 
 func openSite(name string) error {

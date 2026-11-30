@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
 )
@@ -79,48 +78,6 @@ func TestDisplayItemsCollapseGroup(t *testing.T) {
 	}
 	if !items[0].collapsed || items[0].childCount != 1 {
 		t.Fatalf("collapsed parent metadata = %#v, want collapsed with one child", items[0])
-	}
-}
-
-func TestConfigPortParsesServiceConfigs(t *testing.T) {
-	dir := t.TempDir()
-	for _, tc := range []struct {
-		name string
-		body string
-		want string
-	}{
-		{name: "equals", body: "port=3307\n", want: "3307"},
-		{name: "spaced equals", body: "port = 5433\n", want: "5433"},
-		{name: "quoted", body: "port = '5434'\n", want: "5434"},
-		{name: "redis style", body: "bind 127.0.0.1\nport 6380\n", want: "6380"},
-	} {
-		path := filepath.Join(dir, tc.name+".conf")
-		if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if got := configPort(path, "9999"); got != tc.want {
-			t.Fatalf("%s port = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestUnitFlagPortParsesExecStartFlags(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := os.MkdirAll(paths.SystemdUserDir(), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	unit := "routa-example.service"
-	body := `[Service]
-ExecStart=/usr/bin/minio server --address 127.0.0.1:9002 --console-address 127.0.0.1:9003 /data
-`
-	if err := os.WriteFile(filepath.Join(paths.SystemdUserDir(), unit), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := unitFlagPort(unit, "--address", "9000"); got != "9002" {
-		t.Fatalf("api port = %q, want 9002", got)
-	}
-	if got := unitFlagPort(unit, "--console-address", "9001"); got != "9003" {
-		t.Fatalf("console port = %q, want 9003", got)
 	}
 }
 

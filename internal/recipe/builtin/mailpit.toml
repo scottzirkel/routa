@@ -6,10 +6,12 @@ instances = "single"
 
 [ports.web]
 default = 8025
+title = "web"
 flag = "--listen"
 
 [ports.smtp]
 default = 1025
+title = "SMTP"
 flag = "--smtp"
 
 [program]

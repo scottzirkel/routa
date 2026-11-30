@@ -598,95 +598,29 @@ func optionalServiceDoctorDetail(unit string, active bool, status string) string
 }
 
 func optionalServiceDoctorSpecForUnit(unit string) (optionalServiceDoctorSpec, []string) {
-	execArgs, err := supervisor.ExecArgs(unit)
 	details := []string{}
-	if err != nil {
+	if _, err := supervisor.ExecArgs(unit); err != nil {
 		details = append(details, "could not read unit file: "+err.Error())
 	}
-	spec := optionalServiceDoctorSpec{
-		Kind:   optionalServiceKind(unit),
-		Binary: supervisor.ExecProgram(unit),
+	spec := optionalServiceDoctorSpec{Binary: supervisor.ExecProgram(unit)}
+	r, inst, ok := services.RecipeForUnit(unit)
+	if !ok {
+		return spec, details
 	}
-
-	addPort := func(label, port string) {
-		if err := services.ValidateTCPPort(label, port); err != nil {
+	spec.Kind = r.Name
+	spec.Version = inst.Version
+	spec.Instance = inst.Name
+	for _, p := range services.ConfiguredPorts(r, inst) {
+		if p.Err != nil {
+			details = append(details, "could not read "+p.Name+" config port: "+p.Err.Error())
+		}
+		if err := services.ValidateTCPPort(p.Name, p.Port); err != nil {
 			details = append(details, err.Error())
-			return
+			continue
 		}
-		spec.Ports = append(spec.Ports, optionalServiceDoctorPort{Label: label, Port: port})
+		spec.Ports = append(spec.Ports, optionalServiceDoctorPort{Label: p.Name, Port: p.Port})
 	}
-	addConfigPort := func(label, path, fallback string) {
-		port, err := doctorConfigPort(path, fallback)
-		if err != nil {
-			details = append(details, "could not read "+label+" config port: "+err.Error())
-		}
-		addPort(label, port)
-	}
-	addUnitFlagPort := func(label, flag, fallback string) {
-		addPort(label, execFlagPort(execArgs, flag, fallback))
-	}
-
-	switch {
-	case unit == services.RedisUnitName:
-		port, err := services.RedisConfiguredPort()
-		if err != nil {
-			details = append(details, "could not read Redis config port: "+err.Error())
-			port = services.RedisDefaultPort
-		}
-		addPort("Redis", port)
-	case unit == services.MailpitUnitName:
-		addUnitFlagPort("Mailpit web", "--listen", services.MailpitWebPort)
-		addUnitFlagPort("Mailpit SMTP", "--smtp", services.MailpitSMTPPort)
-	case strings.HasPrefix(unit, "routa-mariadb@"):
-		version, instance := doctorDatabaseVersionInstance(unit, "routa-mariadb@")
-		spec.Version = version
-		spec.Instance = instance
-		addConfigPort("MariaDB", services.MariaDBConfigPathForInstance(version, instance), services.MariaDBDefaultPort)
-	case strings.HasPrefix(unit, "routa-mysql@"):
-		version, instance := doctorDatabaseVersionInstance(unit, "routa-mysql@")
-		spec.Version = version
-		spec.Instance = instance
-		addConfigPort("MySQL", services.MySQLConfigPathForInstance(version, instance), services.MySQLDefaultPort)
-	case strings.HasPrefix(unit, "routa-postgres@"):
-		version, instance := doctorDatabaseVersionInstance(unit, "routa-postgres@")
-		spec.Version = version
-		spec.Instance = instance
-		addConfigPort("Postgres", services.PostgresConfigPathForInstance(version, instance), services.PostgresDefaultPort)
-	case strings.HasPrefix(unit, "routa-meilisearch@"):
-		spec.Version = strings.TrimSuffix(strings.TrimPrefix(unit, "routa-meilisearch@"), ".service")
-		addUnitFlagPort("Meilisearch", "--http-addr", services.MeilisearchDefaultPort)
-	case strings.HasPrefix(unit, "routa-typesense@"):
-		spec.Version = strings.TrimSuffix(strings.TrimPrefix(unit, "routa-typesense@"), ".service")
-		addUnitFlagPort("Typesense", "--api-port", services.TypesenseDefaultPort)
-	case strings.HasPrefix(unit, "routa-minio@"):
-		spec.Version = strings.TrimSuffix(strings.TrimPrefix(unit, "routa-minio@"), ".service")
-		addUnitFlagPort("MinIO", "--address", services.MinIODefaultPort)
-		addUnitFlagPort("MinIO console", "--console-address", services.MinIODefaultConsolePort)
-	}
-
 	return spec, details
-}
-
-func optionalServiceKind(unit string) string {
-	switch {
-	case unit == services.RedisUnitName:
-		return "redis"
-	case unit == services.MailpitUnitName:
-		return "mailpit"
-	case strings.HasPrefix(unit, "routa-mariadb@"):
-		return "mariadb"
-	case strings.HasPrefix(unit, "routa-mysql@"):
-		return "mysql"
-	case strings.HasPrefix(unit, "routa-postgres@"):
-		return "postgres"
-	case strings.HasPrefix(unit, "routa-meilisearch@"):
-		return "meilisearch"
-	case strings.HasPrefix(unit, "routa-typesense@"):
-		return "typesense"
-	case strings.HasPrefix(unit, "routa-minio@"):
-		return "minio"
-	}
-	return ""
 }
 
 // databaseRuntimeDoctorDetails reports socket, lock, and pid files left behind
@@ -833,37 +767,6 @@ func doctorOutputHasVersion(output, requested string) bool {
 		}
 	}
 	return false
-}
-
-func doctorDatabaseVersionInstance(unit, prefix string) (string, string) {
-	token := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
-	version, instance, _ := strings.Cut(token, "_")
-	return version, instance
-}
-
-func doctorConfigPort(path, fallback string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fallback, err
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			fields := strings.Fields(line)
-			if len(fields) == 2 && fields[0] == "port" {
-				return strings.Trim(fields[1], `"'`), nil
-			}
-			continue
-		}
-		if strings.TrimSpace(key) == "port" {
-			return strings.Trim(strings.TrimSpace(value), `"'`), nil
-		}
-	}
-	return fallback, fmt.Errorf("port not found in %s", path)
 }
 
 // execFlagPort is the port in the value after flag in a saved command

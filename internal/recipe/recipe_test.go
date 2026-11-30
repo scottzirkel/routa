@@ -176,3 +176,36 @@ func TestInstanceFromUnitReadsUnitNamesBack(t *testing.T) {
 		t.Error("read a versioned unit for single-copy Redis")
 	}
 }
+
+func TestPortsKeepTheirOrderAndNames(t *testing.T) {
+	mailpit := MustBuiltin("mailpit")
+	if got := strings.Join(mailpit.PortLabels(), " "); got != "web smtp" {
+		t.Fatalf("mailpit ports = %s", got)
+	}
+	minio := MustBuiltin("minio")
+	if got := strings.Join(minio.PortLabels(), " "); got != "api console" {
+		t.Fatalf("minio ports = %s", got)
+	}
+	for got, want := range map[string]string{
+		mailpit.PortName("web"):                  "Mailpit web",
+		mailpit.PortName("smtp"):                 "Mailpit SMTP",
+		minio.PortName("api"):                    "MinIO",
+		minio.PortName("console"):                "MinIO console",
+		MustBuiltin("postgres").PortName("main"): "Postgres",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	if _, err := Parse([]byte(strings.Replace(minimal, `flag = "--port"`, `config_key = "port"`, 1))); err == nil {
+		t.Error("parsed a config_key with no file")
+	}
+	withFile := strings.Replace(minimal, `flag = "--port"`, "config_key = \"port\"\nfile = \"conf\"", 1)
+	if _, err := Parse([]byte(withFile)); err == nil {
+		t.Error("parsed a port that reads a file the recipe does not write")
+	}
+	if _, err := Parse([]byte(withFile + "\n[[files]]\nid = \"conf\"\npath = \"{config_dir}/demo.conf\"\n")); err != nil {
+		t.Errorf("config port with its file: %v", err)
+	}
+}

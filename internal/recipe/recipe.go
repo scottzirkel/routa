@@ -54,17 +54,24 @@ type Recipe struct {
 	Files   []File          `toml:"files"`
 	// Vars are fixed values the recipe refers to as {var.<key>}.
 	Vars map[string]string `toml:"vars"`
+
+	// portOrder is Ports' labels in the order the recipe lists them.
+	portOrder []string
 }
 
 // Port is one of a service's ports.
 type Port struct {
 	Default int `toml:"default"`
+	// Title is how messages name the port after the service's title, such
+	// as "SMTP" in "Mailpit SMTP". Leave it empty for the main port.
+	Title string `toml:"title"`
 	// Flag is the command-line flag whose value holds the port, so routa
 	// can read it back from the saved command line.
 	Flag string `toml:"flag"`
-	// ConfigKey is the key in the service's config file that holds the
-	// port, for services that keep it there instead.
+	// ConfigKey is the key that holds the port in the file with id File,
+	// for services that keep it in a config file instead.
 	ConfigKey string `toml:"config_key"`
+	File      string `toml:"file"`
 }
 
 // Program is the program a service runs and where to look for it.
@@ -167,10 +174,29 @@ func Parse(data []byte) (*Recipe, error) {
 		}
 		return nil, fmt.Errorf("unknown key %s", strings.Join(keys, ", "))
 	}
+	for _, key := range md.Keys() {
+		if len(key) == 2 && key[0] == "ports" {
+			r.portOrder = append(r.portOrder, key[1])
+		}
+	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	return &r, nil
+}
+
+// PortLabels are the recipe's port labels in the order it lists them.
+func (r *Recipe) PortLabels() []string {
+	return append([]string(nil), r.portOrder...)
+}
+
+// PortName is how messages name the port with label, such as "Mailpit
+// SMTP".
+func (r *Recipe) PortName(label string) string {
+	if t := r.Ports[label].Title; t != "" {
+		return r.Title + " " + t
+	}
+	return r.Title
 }
 
 var (
@@ -203,6 +229,15 @@ func (r *Recipe) validate() error {
 		if p.Flag != "" && p.ConfigKey != "" {
 			return fmt.Errorf("%s: port %s is read from a flag or a config key, not both", r.Name, label)
 		}
+		if (p.ConfigKey == "") != (p.File == "") {
+			return fmt.Errorf("%s: port %s needs both config_key and file, or neither", r.Name, label)
+		}
+		if _, ok := r.File(p.File); p.File != "" && !ok {
+			return fmt.Errorf("%s: port %s reads file %q, which the recipe does not write", r.Name, label, p.File)
+		}
+	}
+	if len(r.portOrder) != len(r.Ports) {
+		return fmt.Errorf("%s: could not read the order of its ports", r.Name)
 	}
 	if r.Program.Name == "" {
 		return fmt.Errorf("%s has no program name", r.Name)

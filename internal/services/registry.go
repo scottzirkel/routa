@@ -1,9 +1,12 @@
 package services
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/recipe"
@@ -85,7 +88,7 @@ func ServiceUnitsForUninstall() []string {
 // sorted by version and then name.
 func InstalledInstances(r *recipe.Recipe) ([]recipe.Instance, error) {
 	if r.Instances == recipe.Single {
-		if len(DefinedUnits(r)) > 0 {
+		if singleInstalled(r) {
 			return []recipe.Instance{{}}, nil
 		}
 		return nil, nil
@@ -139,6 +142,26 @@ func InstalledInstances(r *recipe.Recipe) ([]recipe.Instance, error) {
 	return out, nil
 }
 
+// singleInstalled reports whether a single-copy service has a unit, a data
+// folder, or any of its files.
+func singleInstalled(r *recipe.Recipe) bool {
+	if len(DefinedUnits(r)) > 0 {
+		return true
+	}
+	check := []string{r.DataDir(recipe.Instance{})}
+	for _, f := range r.Files {
+		if path, err := r.FilePath(f.ID, recipe.Instance{}); err == nil {
+			check = append(check, path)
+		}
+	}
+	for _, path := range check {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // hasDefaultInstance reports whether a version folder holds anything besides
 // its named copies, so the version's main copy exists too.
 func hasDefaultInstance(versionDir string) bool {
@@ -152,4 +175,114 @@ func hasDefaultInstance(versionDir string) bool {
 		}
 	}
 	return false
+}
+
+// RecipeForUnit is the recipe and instance a unit name belongs to.
+func RecipeForUnit(unit string) (*recipe.Recipe, recipe.Instance, bool) {
+	for _, r := range Recipes() {
+		if inst, ok := r.InstanceFromUnit(unit); ok {
+			return r, inst, true
+		}
+	}
+	return nil, recipe.Instance{}, false
+}
+
+// PortSetting is one of an instance's ports as it is set up.
+type PortSetting struct {
+	// Label is the recipe's label for the port, such as "smtp".
+	Label string
+	// Name is how messages name the port, such as "Mailpit SMTP".
+	Name string
+	// Port is the port read back from the instance's saved unit or config
+	// file. It is the recipe's default when it could not be read.
+	Port string
+	// Err says why a port kept in a config file could not be read.
+	Err error
+}
+
+// ConfiguredPorts are inst's ports in recipe order, read back from its
+// saved unit for ports set by a flag, or from its config file. The ports
+// are not checked; callers that use them do that.
+func ConfiguredPorts(r *recipe.Recipe, inst recipe.Instance) []PortSetting {
+	var execArgs []string
+	readArgs := false
+	var out []PortSetting
+	for _, label := range r.PortLabels() {
+		p := r.Ports[label]
+		setting := PortSetting{Label: label, Name: r.PortName(label), Port: r.Port(recipe.Instance{}, label)}
+		switch {
+		case p.Flag != "":
+			if !readArgs {
+				execArgs, _ = supervisor.ExecArgs(r.Unit(inst))
+				readArgs = true
+			}
+			setting.Port = flagPort(execArgs, p.Flag, setting.Port)
+		case p.ConfigKey != "":
+			path, err := r.FilePath(p.File, inst)
+			if err == nil {
+				var port string
+				port, err = configValue(path, p.ConfigKey)
+				if err == nil {
+					setting.Port = port
+				}
+			}
+			setting.Err = err
+		}
+		out = append(out, setting)
+	}
+	return out
+}
+
+// flagPort is the port in the value after flag in a saved command line, or
+// fallback when the flag is not there.
+func flagPort(args []string, flag, fallback string) string {
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			return portFromAddr(args[i+1], fallback)
+		}
+	}
+	return fallback
+}
+
+// portFromAddr is the port in addr, which may be "host:port", ":port", or
+// a bare port.
+func portFromAddr(addr, fallback string) string {
+	addr = strings.Trim(addr, `"'`)
+	if addr == "" {
+		return fallback
+	}
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		return port
+	}
+	if i := strings.LastIndex(addr, ":"); i >= 0 && i < len(addr)-1 {
+		return addr[i+1:]
+	}
+	return addr
+}
+
+// configValue is the value of key in a config file written as "key = value"
+// or "key value" lines.
+func configValue(path, key string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, value, ok := strings.Cut(line, "=")
+		if !ok {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == key {
+				return strings.Trim(fields[1], `"'`), nil
+			}
+			continue
+		}
+		if strings.TrimSpace(k) == key {
+			return strings.Trim(strings.TrimSpace(value), `"'`), nil
+		}
+	}
+	return "", fmt.Errorf("%s not found in %s", key, path)
 }

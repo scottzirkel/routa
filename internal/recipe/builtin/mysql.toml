@@ -9,6 +9,7 @@ instances = "version+name"
 [ports.main]
 default = 3306
 config_key = "port"
+file = "config"
 
 [program]
 name = "mysqld"

@@ -7,6 +7,7 @@ instances = "single"
 [ports.main]
 default = 6379
 config_key = "port"
+file = "config"
 
 [program]
 name = "redis-server"
