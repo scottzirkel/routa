@@ -97,6 +97,39 @@ func TestGoldenUnits(t *testing.T) {
 	))
 	got["action.args"] = strings.Join(args, "\n") + "\n"
 
+	// launchd plists, render-only until the macOS port.
+	minioVersion := "RELEASE.2026-05-01T00-00-00Z"
+	minioEnv, err := services.RenderMinIOConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(services.MinIOConfigPath(minioVersion)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(services.MinIOConfigPath(minioVersion), []byte(minioEnv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logDir := filepath.Join(root, "state", "routa", "log")
+	must := func(spec supervisor.Spec, err error) supervisor.Spec {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+	plist := func(spec supervisor.Spec, instance string) {
+		t.Helper()
+		c, err := supervisor.RenderLaunchd(spec, instance, logDir)
+		add(supervisor.LaunchdLabel(strings.Replace(spec.Name, "@.service", "@"+instance+".service", 1))+".plist", c, err)
+	}
+	for _, spec := range stack.Specs(1053, fakeRouta) {
+		plist(spec, "")
+	}
+	plist(php.FPMSpec(), "8.5")
+	plist(must(services.RedisUnitSpec(bin)), "")
+	plist(must(services.MySQLUnitSpecForInstance("8.4", "shop", bin)), "")
+	plist(must(services.MinIOUnitSpecWithPorts(minioVersion, bin, "9002", "9003")), "")
+
 	routaBin := routaBinary(t)
 	for name, content := range got {
 		content = strings.ReplaceAll(content, root, fakeRoot)

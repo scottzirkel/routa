@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.routa.caddy</string>
+	<key>ServiceDescription</key>
+	<string>routa Caddy reverse proxy</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/caddy</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/ROOT/data/routa/Caddyfile</string>
+		<string>--adapter</string>
+		<string>caddyfile</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>2</integer>
+	<key>ExitTimeOut</key>
+	<integer>5</integer>
+	<key>SoftResourceLimits</key>
+	<dict>
+		<key>NumberOfFiles</key>
+		<integer>1048576</integer>
+	</dict>
+	<key>HardResourceLimits</key>
+	<dict>
+		<key>NumberOfFiles</key>
+		<integer>1048576</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/ROOT/state/routa/log/caddy.log</string>
+	<key>StandardErrorPath</key>
+	<string>/ROOT/state/routa/log/caddy.log</string>
+</dict>
+</plist>

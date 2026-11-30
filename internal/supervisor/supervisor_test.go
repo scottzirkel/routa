@@ -102,3 +102,37 @@ func TestExistsAndExecArgsReadSavedUnits(t *testing.T) {
 		t.Fatal("exists after remove")
 	}
 }
+
+func TestLaunchdGapsNameWhatLaunchdCannotDo(t *testing.T) {
+	db := Spec{
+		Name:       "routa-mysql@8.4.service",
+		Exec:       []string{"/x"},
+		PreStart:   [][]string{{"/usr/bin/routa", "db", "repair", "mysql", "8.4"}},
+		StartLimit: DatabaseStartLimit,
+	}
+	gaps := strings.Join(LaunchdGaps(db), "\n")
+	for _, want := range []string{"PreStart", "StartLimit"} {
+		if !strings.Contains(gaps, want) {
+			t.Errorf("gaps missing %s:\n%s", want, gaps)
+		}
+	}
+	if gaps := LaunchdGaps(Spec{Name: "routa-redis.service", Exec: []string{"/x"}}); len(gaps) != 0 {
+		t.Errorf("plain spec has gaps: %v", gaps)
+	}
+}
+
+func TestRenderLaunchdNeedsInstanceForTemplate(t *testing.T) {
+	spec := Spec{Name: "routa-php@.service", Exec: []string{"/php/%i/bin/php-fpm"}}
+	if _, err := RenderLaunchd(spec, "", "/log"); err == nil {
+		t.Fatal("rendered a template without an instance")
+	}
+	got, err := RenderLaunchd(spec, "8.5", "/log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<string>dev.routa.php@8.5</string>", "<string>/php/8.5/bin/php-fpm</string>", "<string>/log/php@8.5.log</string>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("plist missing %s:\n%s", want, got)
+		}
+	}
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.routa.mysql@8.4_shop</string>
+	<key>ServiceDescription</key>
+	<string>routa MySQL 8.4</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/server</string>
+		<string>--defaults-file=/ROOT/config/routa/services/mysql/8.4/instances/shop/my.cnf</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>2</integer>
+	<key>ExitTimeOut</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>/ROOT/state/routa/log/mysql@8.4_shop.log</string>
+	<key>StandardErrorPath</key>
+	<string>/ROOT/state/routa/log/mysql@8.4_shop.log</string>
+</dict>
+</plist>
