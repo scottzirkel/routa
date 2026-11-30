@@ -3,15 +3,14 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/workspace"
 )
 
@@ -116,11 +115,7 @@ var workspaceLogsCmd = &cobra.Command{
 		if err := workspace.ValidateActionName(args[1]); err != nil {
 			return err
 		}
-		jargs := []string{"--user", "-u", workspace.ActionUnit(t.site, args[1]), "-n", strconv.Itoa(workspaceLogsLines), "--no-pager"}
-		if workspaceLogsFollow {
-			jargs = append(jargs, "-f")
-		}
-		c := exec.Command("journalctl", jargs...)
+		c := supervisor.LogsCmd([]string{workspace.ActionUnit(t.site, args[1])}, workspaceLogsLines, workspaceLogsFollow)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return c.Run()
 	},
@@ -173,14 +168,11 @@ func actionTarget(name string, names []string) (workspaceTarget, workspace.Proje
 // later it checks on the ones it started, so a command that dies at once is
 // reported rather than shown as running.
 func startActions(t workspaceTarget, project workspace.Project, names []string) ([]actionResult, error) {
-	if _, err := exec.LookPath("systemd-run"); err != nil {
-		return nil, fmt.Errorf("systemd-run not found; workspace actions run as systemd user units")
-	}
 	units := make([]string, len(names))
 	for i, name := range names {
 		units[i] = workspace.ActionUnit(t.site, name)
 	}
-	states, err := unitStates(units)
+	states, err := supervisor.StateMap(units...)
 	if err != nil {
 		return nil, err
 	}
@@ -197,14 +189,10 @@ func startActions(t workspaceTarget, project workspace.Project, names []string) 
 		}
 		// A unit that failed stays loaded until it is reset, and blocks a
 		// new unit with its name.
-		_ = exec.Command("systemctl", "--user", "reset-failed", r.Unit).Run()
+		_ = supervisor.ResetFailed(r.Unit)
 		desc := fmt.Sprintf("routa action %s for %s.test", name, t.site)
-		if b, err := exec.Command("systemd-run", workspace.ActionRunArgs(r.Unit, desc, t.path, env, r.Command)...).CombinedOutput(); err != nil {
-			msg := strings.TrimSpace(string(b))
-			if msg == "" {
-				msg = err.Error()
-			}
-			return out, fmt.Errorf("start action %s: %s", name, msg)
+		if err := supervisor.RunTransient(workspace.ActionTransient(r.Unit, desc, t.path, env, r.Command)); err != nil {
+			return out, fmt.Errorf("start action %s: %w", name, err)
 		}
 		fmt.Printf("→ started action %s: %s\n", name, r.Command)
 		r.State = "started"
@@ -215,7 +203,7 @@ func startActions(t workspaceTarget, project workspace.Project, names []string) 
 		return out, nil
 	}
 	time.Sleep(time.Second)
-	states, err = unitStates(units)
+	states, err = supervisor.StateMap(units...)
 	if err != nil {
 		return out, nil
 	}
@@ -247,7 +235,7 @@ func startActions(t workspaceTarget, project workspace.Project, names []string) 
 func stopActions(t workspaceTarget, names []string) error {
 	var units []string
 	if len(names) == 0 {
-		loaded, err := loadedUnits(workspace.ActionUnits(t.site))
+		loaded, err := supervisor.Loaded(workspace.ActionUnits(t.site))
 		if err != nil {
 			return err
 		}
@@ -266,7 +254,7 @@ func stopActions(t workspaceTarget, names []string) error {
 
 // stopUnits stops the units that are loaded and says which ones it stopped.
 func stopUnits(units []string) error {
-	states, err := unitStates(units)
+	states, err := supervisor.StateMap(units...)
 	if err != nil {
 		return err
 	}
@@ -283,10 +271,10 @@ func stopUnits(units []string) error {
 	if len(loaded) == 0 {
 		return nil
 	}
-	if b, err := exec.Command("systemctl", append([]string{"--user", "stop"}, loaded...)...).CombinedOutput(); err != nil {
-		return fmt.Errorf("stop %s: %s", strings.Join(loaded, " "), strings.TrimSpace(string(b)))
+	if err := supervisor.Stop(loaded...); err != nil {
+		return fmt.Errorf("stop %s: %w", strings.Join(loaded, " "), err)
 	}
-	_ = exec.Command("systemctl", append([]string{"--user", "reset-failed"}, loaded...)...).Run()
+	_ = supervisor.ResetFailed(loaded...)
 	for _, u := range loaded {
 		_, name, _ := workspace.ActionOfUnit(u)
 		fmt.Printf("→ stopped action %s\n", name)
@@ -310,11 +298,11 @@ func stopActionsUnder(dir string) error {
 
 // actionUnitsWhere lists loaded action units whose working folder matches.
 func actionUnitsWhere(match func(workDir string) bool) ([]string, error) {
-	loaded, err := loadedUnits(workspace.AllActionUnits)
+	loaded, err := supervisor.Loaded(workspace.AllActionUnits)
 	if err != nil || len(loaded) == 0 {
 		return nil, err
 	}
-	states, err := unitStates(loaded)
+	states, err := supervisor.StateMap(loaded...)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +346,7 @@ func runWorkspaceActions(cmd *cobra.Command, args []string) error {
 	for _, n := range names {
 		listed[n] = true
 	}
-	loaded, err := loadedUnits(workspace.ActionUnits(t.site))
+	loaded, err := supervisor.Loaded(workspace.ActionUnits(t.site))
 	if err != nil {
 		return err
 	}
@@ -371,7 +359,7 @@ func runWorkspaceActions(cmd *cobra.Command, args []string) error {
 	for i, n := range names {
 		units[i] = workspace.ActionUnit(t.site, n)
 	}
-	states, err := unitStates(units)
+	states, err := supervisor.StateMap(units...)
 	if err != nil {
 		return err
 	}
@@ -396,38 +384,4 @@ func runWorkspaceActions(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Name, e.State, command)
 	}
 	return w.Flush()
-}
-
-// unitStates reads the state of each unit in one systemctl call. Units that
-// do not exist come back as not loaded.
-func unitStates(units []string) (map[string]workspace.UnitState, error) {
-	out := map[string]workspace.UnitState{}
-	if len(units) == 0 {
-		return out, nil
-	}
-	args := append([]string{"--user", "show", "--property=" + workspace.UnitStateProperties}, units...)
-	b, err := exec.Command("systemctl", args...).Output()
-	if err != nil {
-		return nil, fmt.Errorf("read the state of %s: %w", strings.Join(units, " "), err)
-	}
-	for _, s := range workspace.ParseUnitStates(string(b)) {
-		out[s.Unit] = s
-	}
-	return out, nil
-}
-
-// loadedUnits lists the loaded units that match pattern, including failed
-// ones.
-func loadedUnits(pattern string) ([]string, error) {
-	b, err := exec.Command("systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", "--type=service", pattern).Output()
-	if err != nil {
-		return nil, fmt.Errorf("list %s: %w", pattern, err)
-	}
-	var out []string
-	for _, line := range strings.Split(string(b), "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			out = append(out, fields[0])
-		}
-	}
-	return out, nil
 }

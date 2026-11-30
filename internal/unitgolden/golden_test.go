@@ -13,6 +13,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
+	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/systemd"
 	"github.com/scottzirkel/routa/internal/workspace"
 )
@@ -96,13 +97,13 @@ func TestGoldenUnits(t *testing.T) {
 	c, err = services.RenderMinIOConfig()
 	add("minio.env", c, err)
 
-	args := workspace.ActionRunArgs(
+	args := supervisor.SystemdRunArgs(workspace.ActionTransient(
 		workspace.ActionUnit("shop-5194", "queue"),
 		"routa action queue for shop-5194",
 		"/home/u/code/shop-worktrees/5194",
 		[]string{"PATH=/usr/bin:/bin", "HOME=/home/u", "PHPRC=/etc/php"},
 		"php artisan queue:work",
-	)
+	))
 	got["action.args"] = strings.Join(args, "\n") + "\n"
 
 	routaBin := routaBinary(t)
