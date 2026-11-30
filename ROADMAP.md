@@ -5,10 +5,36 @@ priority, not commitment.
 
 ## Pending release
 
-- `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given. Before, it reset any port you did not pass to its default.
-- The eight services are described by built-in TOML recipes. Their units, config files, ports, and folders come from the recipes, and uninstall, doctor, the TUI, and the `db`, `search`, `mail`, `storage`, and workspace `--service` commands find services through them. Units and output are unchanged.
+- None.
 
 ## Released
+
+### v1.17.0 — macOS beta
+
+- **routa on Apple Silicon Macs (beta)** — `brew install
+  scottzirkel/routa/routa`. routa's programs run as launch agents, with a
+  hidden `routa supervise` wrapper for steps that run before a program
+  starts. `routa cutover` writes `/etc/resolver/test` and adds a pf forward
+  from 127.0.0.1:80 and :443 to Caddy on 8080 and 8443, since macOS lets a
+  user bind those ports only on all interfaces; Caddy stays a user process.
+  `routa install` trusts Caddy's root in the System keychain. Cutover refuses
+  while Valet or Herd holds ports 80 and 443, and rollback restores their
+  resolver file. Caddy, MySQL, and other services come from Homebrew.
+- **Mac PHP builds** — the `php builds` workflow also builds PHP 8.3, 8.4,
+  and 8.5 with Xdebug and pcov on a macOS runner. They link only libraries
+  that ship with macOS.
+- **Releases and CI** — releases include a macOS archive and update the
+  Homebrew tap. Every push runs the tests on Linux and macOS, and a Mac
+  smoke test covers install, DNS, keychain trust, sites, PHP with Xdebug,
+  Redis, cutover, rollback, and uninstall.
+- **Service recipes** — the eight services are described by built-in TOML
+  recipes. Their units, config files, ports, and folders come from the
+  recipes, and uninstall, doctor, the TUI, and the `db`, `search`, `mail`,
+  `storage`, and workspace `--service` commands find services through them.
+  Units and output are unchanged.
+- **Mailpit ports kept** — `routa mail restart` keeps Mailpit's current web
+  and SMTP ports unless new ones are given. Before, it reset any port you did
+  not pass to its default.
 
 ### v1.16.0 — routa's own PHP builds and a service manager layer
 
@@ -395,8 +421,9 @@ one and never picks one by default. Running natively, without the CPU,
 memory, and energy a container runtime costs, is a routa feature.
 
 The first two items were built on Linux without changing Linux behavior.
-Next is a macOS beta for co-workers, with the eight services routa has. The
-community catalog and framework recipes wait until after it (see P2 below).
+The macOS beta for co-workers, with the eight services routa has, shipped in
+v1.17.0. The community catalog and framework recipes come next (see P2
+below).
 
 - **Service manager layer** — one layer that starts, stops, and checks
   routa's services, with a systemd version for Linux and a launchd version
@@ -418,12 +445,12 @@ community catalog and framework recipes wait until after it (see P2 below).
   current services into recipes (Redis, Mailpit, MariaDB, MySQL, Postgres,
   Meilisearch, Typesense, MinIO) to prove the format. Recipes describe what
   to run. They hold no free-form scripts for now.
-  - Done (pending release): the eight built-in recipes in
+  - Done in v1.17.0: the eight built-in recipes in
     `internal/recipe/builtin/`, one registry that finds them, and one setup
     path for the five services with no first-run code. Databases keep Go
     hooks for first-run setup, MySQL downloads, and credentials.
   - Still to do: moved to P2, after the macOS beta.
-- **macOS port (next: beta)** — everything else that is Linux-specific.
+- **macOS port (beta in v1.17.0)** — everything else that is Linux-specific.
   Beta scope: Apple Silicon only; routa's own PHP 8.3, 8.4, and 8.5 builds;
   services from Homebrew, including MySQL (`mysql@8.4`, `mysql@8.0`) instead
   of Oracle downloads; a Homebrew tap; released as a "macOS beta". routa
@@ -457,7 +484,7 @@ community catalog and framework recipes wait until after it (see P2 below).
     `~/.config/valet` as well as valet-linux's `~/.valet`.
   - Release: macOS binaries in the release artifacts, a Homebrew tap, and a
     macOS CI job. Test DNS, ports, and certificate trust on a real Mac.
-  - Done (pending release): all of the above. macOS lets a user bind 80
+  - Done in v1.17.0: all of the above. macOS lets a user bind 80
     and 443 only on all interfaces, not on 127.0.0.1, so cutover adds the pf
     redirect from 80/443 to 8080/8443 and a launch daemon that reloads it at
     startup; Caddy stays a user process. A CI smoke test runs install, sites,

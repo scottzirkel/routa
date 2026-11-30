@@ -110,12 +110,10 @@ The initial release line was reconstructed from the first commits:
 - `v1.14.0`: `routa workspace add` puts new worktrees in a `<repo>-worktrees/` folder instead of directly beside the repository, routa does not serve that folder as a site, `rm` deletes it once empty, and `add` refuses a name an existing worktree has.
 - `v1.15.0`: workspace setup steps from `.routa.json` in a site's main checkout: routa services that must be running, setup commands run in each new worktree with the site's PHP, `--run`/`--service`/`--no-run`, `routa workspace setup` to finish a failed setup, and `add --json` with each command's exit code and time; plus workspace actions, commands that keep running as systemd user units, managed with `start`, `stop`, `restart`, `actions`, and `logs`, and stopped by `rm` and `prune`.
 - `v1.16.0`: routa's own PHP builds (CLI, PHP-FPM, Xdebug, and pcov from static-php-cli, checked against php.net weekly and verified by checksum) with Xdebug working for browser requests; `conf.d` folders for your own extensions and settings; PHP installs that restart a running PHP-FPM; settings and `conf.d` files carried to a new PHP minor version, or copied with `routa php ini copy`; per-site PHP settings with `routa php ini set --site`; Laravel workspaces kept apart in Redis by key prefix, with `rm --drop-database` emptying a workspace's own Redis databases and prefixes; `"testDatabases": "shared"` in `.routa.json`; and one service manager layer behind every systemd call, the first step toward macOS support.
+- `v1.17.0`: macOS beta for Apple Silicon: launch agents, cutover through `/etc/resolver/test` with a pf forward of ports 80 and 443 to Caddy, System keychain trust, Homebrew install and services, and routa's own Mac PHP 8.3, 8.4, and 8.5 builds with Xdebug and pcov; macOS release archives, a Homebrew tap, and Linux and macOS CI with a Mac smoke test; built-in service recipes; and `routa mail restart` keeping Mailpit's ports.
 
 ## Pending Release Notes
 
 ### Next
 
-- macOS beta: routa runs on Apple Silicon Macs. Install it with `brew install scottzirkel/routa/routa`. Services run as launch agents, `routa cutover` routes `*.test` through `/etc/resolver/test` and forwards ports 80 and 443 to Caddy with pf, and HTTPS is trusted in the System keychain. PHP 8.3, 8.4 and 8.5 come from routa's own Mac builds; other services come from Homebrew. See the README's macOS section.
-- `routa cutover` on a Mac refuses to start while Valet or Herd holds ports 80 and 443, and rollback restores their resolver file.
-- `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given.
-- Services are described by built-in recipes, the groundwork for adding services without Go code. Units and output are unchanged.
+- None.
