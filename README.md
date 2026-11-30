@@ -29,8 +29,10 @@ routa targets Linux desktops with systemd user services and systemd-resolved.
 It serves local sites under `.test`, binds Caddy to localhost, and manages PHP
 through its own builds under `~/.local/share/routa/php/`.
 
-Intentionally out of scope: a GUI app, automatic in-place binary updates, macOS
-support, non-systemd init systems, and arbitrary local TLDs. Tagged GitHub
+macOS support is planned; see [ROADMAP.md](ROADMAP.md).
+
+Intentionally out of scope: a GUI app, automatic in-place binary updates,
+non-systemd init systems, and arbitrary local TLDs. Tagged GitHub
 releases include Linux binary archives for package managers, and cloned
 checkouts can still build locally with `git pull && bash install.sh`.
 

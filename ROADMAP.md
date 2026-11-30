@@ -363,6 +363,78 @@ trying to become a full-stack desktop dev suite.
 - **AUR package publication** — publish and maintain `routa-bin` after release
   artifacts exist, then keep package metadata aligned with the release process.
 
+### P1 — macOS and service recipes
+
+lerd (lerd.sh) runs on Linux, macOS, and Windows and offers about 40
+services, but it runs PHP and every service in Podman containers, inside a
+virtual machine on macOS. The goal here is the same reach without
+containers: everything routa does today on macOS, then a catalog of
+services anyone can add to.
+
+Containers stay optional. A recipe may offer one, but routa never requires
+one and never picks one by default. Running natively, without the CPU,
+memory, and energy a container runtime costs, is a routa feature.
+
+Build the first two items on Linux, where Linux behavior must not change,
+before any macOS-only work starts.
+
+- **Service manager layer** — one layer that starts, stops, and checks
+  routa's services, with a systemd version for Linux and a launchd version
+  for macOS. About 36 Go files depend on systemd today, many calling
+  `systemctl`, `systemd-run`, or `journalctl` directly. Three parts have no
+  direct launchd match:
+  - Workspace actions start transient units with `systemd-run`. On macOS,
+    write a launchd plist per action.
+  - `routa logs` and `routa workspace logs` read journald. On macOS, read
+    the services' log files.
+  - `routa doctor` spots crash loops from `systemctl show`. On macOS, read
+    `launchctl print`.
+- **Service recipes** — describe each service in a recipe file instead of
+  hand-written Go: the program, its arguments and ports, its data folder, a
+  health check, and the `.env` values it gives an app. routa turns a recipe
+  into a systemd unit or a launchd plist. A recipe says where the program
+  comes from: a download for each OS and CPU with a SHA-256 checksum, or a
+  system package from pacman, apt, or Homebrew. Start by turning the eight
+  current services into recipes (Redis, Mailpit, MariaDB, MySQL, Postgres,
+  Meilisearch, Typesense, MinIO) to prove the format. Recipes describe what
+  to run. They hold no free-form scripts for now.
+- **macOS port** — everything else that is Linux-specific:
+  - DNS: write `/etc/resolver/test` with `nameserver 127.0.0.1` and
+    `port 1053` instead of the systemd-resolved cutover.
+  - Ports 80 and 443: macOS has no unprivileged-port setting. First check
+    whether a user process may bind them on 127.0.0.1. If not, prefer a pf
+    redirect from 80/443 to 8080/8443, so Caddy stays a user process, over
+    running Caddy as root.
+  - HTTPS trust: add Caddy's root to the System keychain with
+    `security add-trusted-cert` instead of `trust anchor`. On macOS, Caddy
+    keeps its root under `~/Library/Application Support/Caddy`, but
+    `internal/ca` looks in `~/.local/share/caddy`.
+  - PHP builds: add macOS runners to the `php builds` workflow, build the
+    CLI, PHP-FPM, Xdebug, and pcov with static-php-cli without its Linux
+    Docker builder, and accept macOS archive names in the release index.
+    static-php.dev has no macOS fallback, so macOS gets routa's own builds
+    only, 8.5 and later.
+  - Programs: find Caddy and services on `PATH` or in Homebrew's folders,
+    such as `/opt/homebrew/opt/postgresql@16/bin`, instead of
+    `/usr/bin/caddy`. MySQL needs Oracle's macOS archives and no `ldd` check.
+  - Small fixes: `open` instead of `xdg-open`; `cp -c`, which clones on
+    APFS, instead of `cp --reflink=auto`; PHP-FPM socket paths under macOS's
+    104-byte limit; and the Valet import reading Mac Valet's
+    `~/.config/valet` as well as valet-linux's `~/.valet`.
+  - Release: macOS binaries in the release artifacts, a Homebrew tap, and a
+    macOS CI job. Test DNS, ports, and certificate trust on a real Mac.
+- **Community recipe catalog** — a separate git repo of recipe files, added
+  by reviewed pull request. Core recipes ship inside routa. routa reads the
+  catalog at a pinned commit and checks every download against its checksum.
+  Users can add their own folder or repo for private recipes.
+  `routa service search` and `routa service add` find and install them.
+  Start with services that run well natively, such as Valkey, Memcached,
+  ClickHouse, and MongoDB.
+- **Framework recipes** — the same format describes frameworks: how to
+  detect one, its docroot, and its background workers, such as a queue,
+  Horizon, the scheduler, Reverb, and Vite. This extends workspace actions to
+  every site.
+
 ### P1 — Herd 2 parity
 
 - **Request profiler** — Herd 2 made its PHP profiler free. No longer blocked:
@@ -433,8 +505,6 @@ trying to become a full-stack desktop dev suite.
 - **Node version management** — Herd's `isolate-node`/NVM behavior is outside
   Routa's current site-serving scope. Dev-server proxying remains the supported
   Node workflow.
-- **macOS support** — most of the stack is portable, but Routa's resolver,
-  systemd user service, and trust-store flows are Linux-specific.
 - **GUI app** — explicit project rejection from day one.
 - **Auto-updating the binary in place** — leave to OS package managers
   (`routa-bin`, future packages) and `git pull && bash install.sh`.
