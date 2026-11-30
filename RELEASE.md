@@ -111,3 +111,4 @@ The initial release line was reconstructed from the first commits:
 ### Next
 
 - `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given.
+- Services are described by built-in recipes, the groundwork for adding services without Go code. Units and output are unchanged.

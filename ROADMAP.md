@@ -6,6 +6,7 @@ priority, not commitment.
 ## Pending release
 
 - `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given. Before, it reset any port you did not pass to its default.
+- The eight services are described by built-in TOML recipes. Their units, config files, ports, and folders come from the recipes, and uninstall, doctor, the TUI, and the `db`, `search`, `mail`, `storage`, and workspace `--service` commands find services through them. Units and output are unchanged.
 
 ## Released
 
@@ -416,6 +417,13 @@ before any macOS-only work starts.
   current services into recipes (Redis, Mailpit, MariaDB, MySQL, Postgres,
   Meilisearch, Typesense, MinIO) to prove the format. Recipes describe what
   to run. They hold no free-form scripts for now.
+  - Done (pending release): the eight built-in recipes in
+    `internal/recipe/builtin/`, one registry that finds them, and one setup
+    path for the five services with no first-run code. Databases keep Go
+    hooks for first-run setup, MySQL downloads, and credentials.
+  - Still to do: where the program comes from (downloads with checksums, or
+    system packages), health checks, the `.env` values a service gives an
+    app, and loading recipes from outside the binary.
 - **macOS port** — everything else that is Linux-specific:
   - DNS: write `/etc/resolver/test` with `nameserver 127.0.0.1` and
     `port 1053` instead of the systemd-resolved cutover.
