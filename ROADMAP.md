@@ -457,8 +457,10 @@ community catalog and framework recipes wait until after it (see P2 below).
     `~/.config/valet` as well as valet-linux's `~/.valet`.
   - Release: macOS binaries in the release artifacts, a Homebrew tap, and a
     macOS CI job. Test DNS, ports, and certificate trust on a real Mac.
-  - Done (pending release): all of the above. Caddy binds 80 and 443 as a
-    user process, so no pf redirect. A CI smoke test runs install, sites,
+  - Done (pending release): all of the above. macOS lets a user bind 80
+    and 443 only on all interfaces, not on 127.0.0.1, so cutover adds the pf
+    redirect from 80/443 to 8080/8443 and a launch daemon that reloads it at
+    startup; Caddy stays a user process. A CI smoke test runs install, sites,
     PHP with Xdebug, Redis, cutover, rollback, and uninstall on a macOS
     runner. Still to do: run the checklist on a real Mac, with and without
     Valet or Herd, before telling co-workers.

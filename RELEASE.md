@@ -115,7 +115,7 @@ The initial release line was reconstructed from the first commits:
 
 ### Next
 
-- macOS beta: routa runs on Apple Silicon Macs. Install it with `brew install scottzirkel/routa/routa`. Services run as launch agents, `routa cutover` routes `*.test` through `/etc/resolver/test`, and HTTPS is trusted in the System keychain. PHP 8.3, 8.4 and 8.5 come from routa's own Mac builds; other services come from Homebrew. See the README's macOS section.
+- macOS beta: routa runs on Apple Silicon Macs. Install it with `brew install scottzirkel/routa/routa`. Services run as launch agents, `routa cutover` routes `*.test` through `/etc/resolver/test` and forwards ports 80 and 443 to Caddy with pf, and HTTPS is trusted in the System keychain. PHP 8.3, 8.4 and 8.5 come from routa's own Mac builds; other services come from Homebrew. See the README's macOS section.
 - `routa cutover` on a Mac refuses to start while Valet or Herd holds ports 80 and 443, and rollback restores their resolver file.
 - `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given.
 - Services are described by built-in recipes, the groundwork for adding services without Go code. Units and output are unchanged.

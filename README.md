@@ -1219,8 +1219,12 @@ routa works the same way on a Mac, with these differences:
 - `routa install` trusts Caddy's root certificate in the System keychain, which
   Safari and Chrome read. It asks for your password once.
 - `routa cutover` writes `/etc/resolver/test`, which sends `*.test` lookups to
-  routa's DNS on port 1053. Caddy then binds ports 80 and 443 as you; macOS
-  allows that without root. `routa cutover --rollback` removes the file.
+  routa's DNS on port 1053. macOS lets a normal user bind ports 80 and 443
+  only on all network interfaces, and routa keeps Caddy on 127.0.0.1. So
+  Caddy stays on 8080 and 8443, and cutover adds a pf rule (macOS's packet
+  filter) that forwards 127.0.0.1:80 and :443 to them. A small launch daemon,
+  `/Library/LaunchDaemons/dev.routa.pf.plist`, loads that rule at startup.
+  `routa cutover --rollback` removes the file, the rule, and the daemon.
 - If Laravel Valet or Herd is running, cutover refuses until you stop it
   (`valet stop`, or quit Herd), since it holds ports 80 and 443. If it wrote
   its own `/etc/resolver/test`, cutover sets that aside and rollback puts it
