@@ -1,0 +1,47 @@
+name: ci
+
+# Tests every push on Linux and macOS, and smoke-tests routa end to end on a
+# Mac: launch agents, DNS, HTTPS trust, sites, PHP, Redis, cutover, uninstall.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15]
+    name: go test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - run: go test ./...
+
+  macos-smoke:
+    name: macOS smoke test
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Install Caddy and Redis
+        run: brew install caddy redis
+      - name: Build routa
+        run: go build -o routa .
+      - name: Smoke test
+        run: scripts/macos-smoke.sh ./routa

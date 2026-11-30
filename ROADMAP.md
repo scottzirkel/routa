@@ -457,6 +457,11 @@ community catalog and framework recipes wait until after it (see P2 below).
     `~/.config/valet` as well as valet-linux's `~/.valet`.
   - Release: macOS binaries in the release artifacts, a Homebrew tap, and a
     macOS CI job. Test DNS, ports, and certificate trust on a real Mac.
+  - Done (pending release): all of the above. Caddy binds 80 and 443 as a
+    user process, so no pf redirect. A CI smoke test runs install, sites,
+    PHP with Xdebug, Redis, cutover, rollback, and uninstall on a macOS
+    runner. Still to do: run the checklist on a real Mac, with and without
+    Valet or Herd, before telling co-workers.
 ### P1 — Herd 2 parity
 
 - **Request profiler** — Herd 2 made its PHP profiler free. No longer blocked:

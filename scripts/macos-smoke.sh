@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Smoke-test routa on a Mac from install to uninstall: launch agents, DNS,
+# HTTPS trust, a static site, a PHP site with Xdebug, Redis, cutover onto
+# ports 80/443 and back, and uninstall.
+#
+# Meant for a throwaway CI runner, not your own Mac: it trusts a CA, writes
+# /etc/resolver/test with sudo, and binds ports 80 and 443.
+#
+# Usage: scripts/macos-smoke.sh [path-to-routa]   (default: ./routa)
+# Needs: caddy and redis from Homebrew; passwordless sudo.
+# SMOKE_PHP picks the PHP version to test (default 8.4); empty skips PHP.
+
+routa="$(cd "$(dirname "${1:-./routa}")" && pwd)/$(basename "${1:-./routa}")"
+php_version="${SMOKE_PHP-8.4}"
+work="$(mktemp -d)"
+root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
+
+step() { printf '\n== %s\n' "$*"; }
+
+# On failure, show what a person would look at first.
+report() {
+	set +e
+	printf '\n== failed; diagnostics\n'
+	"$routa" doctor
+	agents
+	ls -la ~/Library/LaunchAgents 2>/dev/null | grep dev.routa
+	for f in ~/.local/state/routa/log/*.log; do
+		printf '\n--- %s\n' "$f"
+		tail -n 40 "$f"
+	done
+}
+trap report ERR
+
+# expect_page fetches a page, retrying while services come up, and checks it
+# contains text. (Output is captured first: grep -q exiting early would fail
+# a pipe under pipefail.)
+expect_page() {
+	local text="$1" page
+	shift
+	page="$(curl -fsS --retry 15 --retry-delay 1 --retry-all-errors --cacert "$root" "$@")"
+	if ! grep -q "$text" <<< "$page"; then
+		echo "expected '$text' from $*, got: $page" >&2
+		return 1
+	fi
+}
+
+# agents lists routa's loaded launch agents.
+agents() { launchctl list | awk '$3 ~ /^dev\.routa\./ { print $3 }'; }
+
+# sudo_block runs the root block a `routa cutover` command prints between its
+# divider lines.
+sudo_block() {
+	local out block
+	out="$("$@")"
+	echo "$out"
+	block="$(awk '/^─+$/ { inside = !inside; next } inside' <<< "$out")"
+	if [[ -z "$block" ]]; then
+		echo "no root block in the output of: $*" >&2
+		return 1
+	fi
+	sudo bash -c "$block"
+}
+
+step "install"
+"$routa" install
+agents | grep -qx dev.routa.caddy
+agents | grep -qx dev.routa.dns
+
+step "DNS on port 1053"
+answer="$(dig +short @127.0.0.1 -p 1053 smoke.test)"
+[[ "$answer" == "127.0.0.1" ]] || { echo "routa DNS answered '$answer' for smoke.test" >&2; false; }
+
+step "CA is trusted in the System keychain"
+security verify-cert -c "$root"
+
+step "static site on :8443"
+mkdir -p "$work/static"
+echo "routa static ok" > "$work/static/index.html"
+(cd "$work/static" && "$routa" link smoke)
+expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
+
+if [[ -n "$php_version" ]]; then
+	step "PHP $php_version site"
+	"$routa" php install "$php_version"
+	mkdir -p "$work/phpsite"
+	echo '<?php echo "routa php " . PHP_VERSION;' > "$work/phpsite/index.php"
+	(cd "$work/phpsite" && "$routa" link phpsmoke)
+	"$routa" isolate phpsmoke "$php_version"
+	expect_page "routa php $php_version" --resolve phpsmoke.test:8443:127.0.0.1 https://phpsmoke.test:8443/
+
+	step "Xdebug loads"
+	"$routa" php xdebug on "$php_version"
+	modules="$(cd "$work/phpsite" && "$routa" php -m)"
+	grep -qix xdebug <<< "$modules"
+	"$routa" php xdebug off "$php_version"
+fi
+
+step "Redis"
+"$routa" redis start
+for _ in $(seq 1 20); do
+	redis-cli -p 6379 ping 2>/dev/null | grep -q PONG && break
+	sleep 0.5
+done
+redis-cli -p 6379 ping | grep -q PONG
+"$routa" redis stop
+
+step "cutover onto ports 80 and 443"
+sudo_block "$routa" cutover --plan
+"$routa" cutover
+grep -q 'port 1053' /etc/resolver/test
+# No --resolve: the system resolver sends *.test to routa through
+# /etc/resolver/test.
+expect_page "routa static ok" https://smoke.test/
+
+step "rollback"
+sudo_block "$routa" cutover --rollback
+"$routa" cutover --rollback
+[[ ! -e /etc/resolver/test ]] || { echo "/etc/resolver/test is still there after rollback" >&2; false; }
+expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
+
+step "uninstall"
+"$routa" uninstall
+left="$(agents)"
+if [[ -n "$left" ]]; then
+	echo "launch agents left after uninstall: $left" >&2
+	false
+fi
+if security verify-cert -c "$root" >/dev/null 2>&1; then
+	echo "the CA is still trusted after uninstall" >&2
+	false
+fi
+
+trap - ERR
+step "all checks passed"

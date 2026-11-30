@@ -11,28 +11,31 @@ pkg="github.com/scottzirkel/routa/cmd"
 dist="dist"
 
 mkdir -p "$dist"
-rm -f "$dist"/routa_"$version"_linux_*.tar.gz "$dist"/routa_"$version"_checksums.txt
+rm -f "$dist"/routa_"$version"_{linux,darwin}_*.tar.gz "$dist"/routa_"$version"_checksums.txt
 
-for arch in amd64 arm64; do
-	bin_dir="$dist/routa_${version}_linux_${arch}"
+# Linux on Intel and ARM, and macOS on Apple Silicon.
+for target in linux/amd64 linux/arm64 darwin/arm64; do
+	os="${target%/*}"
+	arch="${target#*/}"
+	bin_dir="$dist/routa_${version}_${os}_${arch}"
 	rm -rf "$bin_dir"
 	mkdir -p "$bin_dir"
 
-	echo "building routa ${version} for linux/${arch}"
-	CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build \
+	echo "building routa ${version} for ${os}/${arch}"
+	CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build \
 		-trimpath \
 		-ldflags "-s -w -X $pkg.Version=v$version -X $pkg.Commit=$commit -X $pkg.BuildDate=$build_date" \
 		-o "$bin_dir/routa" .
 
 	cp README.md RELEASE.md "$bin_dir/"
-	tar -C "$bin_dir" -czf "$dist/routa_${version}_linux_${arch}.tar.gz" .
+	tar -C "$bin_dir" -czf "$dist/routa_${version}_${os}_${arch}.tar.gz" .
 	rm -rf "$bin_dir"
 done
 
 (
 	cd "$dist"
-	sha256sum routa_"$version"_linux_*.tar.gz > "routa_${version}_checksums.txt"
+	sha256sum routa_"$version"_linux_*.tar.gz routa_"$version"_darwin_*.tar.gz > "routa_${version}_checksums.txt"
 )
 
-echo "wrote $dist/routa_${version}_linux_*.tar.gz"
+echo "wrote $dist/routa_${version}_{linux,darwin}_*.tar.gz"
 echo "wrote $dist/routa_${version}_checksums.txt"

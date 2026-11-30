@@ -48,17 +48,22 @@ Before `v1.0.0`, minor releases may still include breaking changes, but prefer c
    ```
 
 7. Create the GitHub release from the pushed tag. The release-artifacts workflow
-   attaches Linux `amd64` and `arm64` archives plus a checksum file.
+   attaches Linux `amd64` and `arm64` archives, a macOS `arm64` archive, and a
+   checksum file. When it finishes, point the Homebrew tap at the release:
+
+   ```bash
+   scripts/update-homebrew-formula.sh X.Y.Z
+   ```
 
 8. PHP builds publish themselves. The `php builds` workflow runs every Monday,
    asks php.net for the newest patch of each version in its
-   `SCHEDULED_VERSIONS`, and builds any that are not in the `php-builds`
-   release yet. It uploads the CLI and PHP-FPM archives there and rebuilds that
+   `SCHEDULED_VERSIONS` (Linux) and `MAC_SCHEDULED_VERSIONS` (macOS), and
+   builds any that are not in the `php-builds` release yet. It uploads the CLI and PHP-FPM archives there and rebuilds that
    release's `SHA256SUMS`, which is what `routa php install` reads. Xdebug and
    pcov go to the `php-extensions` release, with Xdebug mirrored to the older
    `php-xdebug` release for routa before v1.12. To support a new PHP minor
-   version, add it to `SCHEDULED_VERSIONS`. To build one now, run the workflow
-   by hand with that version.
+   version, add it to `SCHEDULED_VERSIONS` or `MAC_SCHEDULED_VERSIONS`. To
+   build one now, run the workflow by hand with that version and system.
 
 9. For AUR releases, update `packaging/aur/routa-bin/PKGBUILD` with the new
    `pkgver` and release checksums, regenerate `.SRCINFO`, then publish those
@@ -110,5 +115,7 @@ The initial release line was reconstructed from the first commits:
 
 ### Next
 
+- macOS beta: routa runs on Apple Silicon Macs. Install it with `brew install scottzirkel/routa/routa`. Services run as launch agents, `routa cutover` routes `*.test` through `/etc/resolver/test`, and HTTPS is trusted in the System keychain. PHP 8.3, 8.4 and 8.5 come from routa's own Mac builds; other services come from Homebrew. See the README's macOS section.
+- `routa cutover` on a Mac refuses to start while Valet or Herd holds ports 80 and 443, and rollback restores their resolver file.
 - `routa mail restart` keeps Mailpit's current web and SMTP ports unless new ones are given.
 - Services are described by built-in recipes, the groundwork for adding services without Go code. Units and output are unchanged.

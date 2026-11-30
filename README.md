@@ -2,8 +2,9 @@
   <img src="assets/media/logo-full.svg" alt="routa" width="520">
 </h1>
 
-routa is a Linux local-development server for PHP, static, and proxied
-dev-server projects under `.test` domains with local HTTPS.
+routa is a local-development server for PHP, static, and proxied dev-server
+projects under `.test` domains with local HTTPS. It runs on Linux, and on
+Apple Silicon Macs as a beta.
 
 It gives you a fast terminal workflow for local sites: track a directory, link
 a project, ignore stale tracked sites, pin PHP versions per site, proxy
@@ -29,7 +30,8 @@ routa targets Linux desktops with systemd user services and systemd-resolved.
 It serves local sites under `.test`, binds Caddy to localhost, and manages PHP
 through its own builds under `~/.local/share/routa/php/`.
 
-macOS support is planned; see [ROADMAP.md](ROADMAP.md).
+On macOS (beta), routa runs on Apple Silicon Macs. See
+[macOS (beta)](#macos-beta) for what differs.
 
 Intentionally out of scope: a GUI app, automatic in-place binary updates,
 non-systemd init systems, and arbitrary local TLDs. Tagged GitHub
@@ -42,6 +44,12 @@ On Arch-based systems, install the binary package after it is published to AUR:
 
 ```bash
 paru -S routa-bin
+```
+
+On an Apple Silicon Mac, install with Homebrew (this also installs Caddy):
+
+```bash
+brew install scottzirkel/routa/routa
 ```
 
 Install from a cloned checkout:
@@ -270,7 +278,8 @@ For Valet migration compatibility, `.valet-env.php` uses the same format when
 release and checks each download against the release's `SHA256SUMS`. A GitHub
 workflow builds them with [static-php-cli](https://github.com/crazywhalecc/static-php-cli),
 checks php.net every week, and publishes new patch releases as they come out.
-Today it builds PHP 8.5.
+Today it builds PHP 8.5 for Linux, and 8.3, 8.4 and 8.5 for Apple Silicon
+Macs.
 
 Both the CLI and PHP-FPM can load shared extensions, such as Xdebug, pcov, or
 one you build yourself. That needs three libraries from the system: glibc,
@@ -1195,6 +1204,34 @@ cutover` refuses to run its sudo block if no `.network` files exist, before
 changing resolver or port settings. If your machine uses NetworkManager without
 systemd-networkd `.network` files, keep routa on alternate ports or add a
 networkd-managed link before running cutover.
+
+## macOS (beta)
+
+routa works the same way on a Mac, with these differences:
+
+- Install routa with Homebrew: `brew install scottzirkel/routa/routa`. Services
+  come from Homebrew too, for example `brew install redis mailpit
+  postgresql@17 mysql@8.4`. routa finds them on your `PATH` or under
+  `/opt/homebrew/opt`.
+- routa's services run as launch agents (`dev.routa.*`) in
+  `~/Library/LaunchAgents`, not systemd user services. Their output goes to
+  `~/.local/state/routa/log/`; `routa logs` shows Caddy and DNS.
+- `routa install` trusts Caddy's root certificate in the System keychain, which
+  Safari and Chrome read. It asks for your password once.
+- `routa cutover` writes `/etc/resolver/test`, which sends `*.test` lookups to
+  routa's DNS on port 1053. Caddy then binds ports 80 and 443 as you; macOS
+  allows that without root. `routa cutover --rollback` removes the file.
+- If Laravel Valet or Herd is running, cutover refuses until you stop it
+  (`valet stop`, or quit Herd), since it holds ports 80 and 443. If it wrote
+  its own `/etc/resolver/test`, cutover sets that aside and rollback puts it
+  back.
+- MySQL comes from Homebrew (`brew install mysql@8.4`), not routa's download.
+- PHP comes from routa's own Mac builds of 8.3, 8.4 and 8.5, with Xdebug and
+  pcov. They need nothing beyond macOS itself.
+
+Known gaps in the beta: launchd has no limit on restarts, so a service that
+fails on every start keeps retrying (`routa doctor` reports it), and services
+start in no fixed order.
 
 ## Troubleshooting
 
