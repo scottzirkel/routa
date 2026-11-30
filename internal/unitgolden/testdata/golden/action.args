@@ -1,0 +1,13 @@
+--user
+--quiet
+--unit=routa-action-shop-5194_queue.service
+--description=routa action queue for shop-5194
+--working-directory=/home/u/code/shop-worktrees/5194
+--property=Restart=on-failure
+--property=RestartSec=1
+--setenv=PATH=/usr/bin:/bin
+--setenv=PHPRC=/etc/php
+--
+/bin/sh
+-c
+php artisan queue:work

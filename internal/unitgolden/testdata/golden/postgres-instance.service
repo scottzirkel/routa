@@ -1,0 +1,18 @@
+[Unit]
+Description=routa Postgres 16
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/routa db repair postgres 16 shop
+ExecStart=/usr/bin/server -D /ROOT/data/routa/services/postgres/16/instances/shop -c config_file=/ROOT/config/routa/services/postgres/16/instances/shop/postgresql.conf
+StandardOutput=append:/ROOT/state/routa/log/postgres-16_shop.log
+StandardError=append:/ROOT/state/routa/log/postgres-16_shop.log
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=routa MinIO RELEASE.2026-05-01T00-00-00Z
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/ROOT/config/routa/services/minio/RELEASE.2026-05-01T00-00-00Z/env
+ExecStart=/usr/bin/server server --address 127.0.0.1:9002 --console-address 127.0.0.1:9003 /ROOT/data/routa/services/minio/RELEASE.2026-05-01T00-00-00Z
+StandardOutput=append:/ROOT/state/routa/log/minio-RELEASE.2026-05-01T00-00-00Z.log
+StandardError=append:/ROOT/state/routa/log/minio-RELEASE.2026-05-01T00-00-00Z.log
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

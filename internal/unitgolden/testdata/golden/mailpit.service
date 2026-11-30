@@ -1,0 +1,13 @@
+[Unit]
+Description=routa Mailpit
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/server --listen 127.0.0.1:8026 --smtp 127.0.0.1:1026 --database /ROOT/data/routa/services/mailpit/mailpit.db
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

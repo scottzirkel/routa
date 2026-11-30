@@ -1,0 +1,15 @@
+[Unit]
+Description=routa PHP-FPM (%i)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/ROOT/data/routa/php/%i/bin/php-fpm --nodaemonize --php-ini /ROOT/state/routa/run/php-fpm-%i.ini --fpm-config /ROOT/state/routa/run/php-fpm-%i.conf
+ExecReload=/bin/kill -USR2 $MAINPID
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGQUIT
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=routa DNS responder for *.test
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/routa serve-dns --addr 127.0.0.1:1053
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

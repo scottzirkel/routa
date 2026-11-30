@@ -1,0 +1,15 @@
+[Unit]
+Description=routa Caddy reverse proxy
+After=network.target routa-dns.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/caddy run --config /ROOT/data/routa/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/caddy reload --config /ROOT/data/routa/Caddyfile --adapter caddyfile --force
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=default.target

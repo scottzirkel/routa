@@ -1,0 +1,15 @@
+[Unit]
+Description=routa Typesense 28
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/server --data-dir /ROOT/data/routa/services/typesense/28 --api-key routa-local-dev --listen-address 127.0.0.1 --api-port 8109 --enable-cors
+StandardOutput=append:/ROOT/state/routa/log/typesense-28.log
+StandardError=append:/ROOT/state/routa/log/typesense-28.log
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

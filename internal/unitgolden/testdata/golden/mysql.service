@@ -1,0 +1,16 @@
+[Unit]
+Description=routa MySQL 8.4
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/routa db repair mysql 8.4
+ExecStart=/usr/bin/server --defaults-file=/ROOT/config/routa/services/mysql/8.4/my.cnf
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

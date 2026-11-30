@@ -1,0 +1,15 @@
+[Unit]
+Description=routa Meilisearch 1.12
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/server --env development --http-addr 127.0.0.1:7701 --db-path /ROOT/data/routa/services/meilisearch/1.12
+StandardOutput=append:/ROOT/state/routa/log/meilisearch-1.12.log
+StandardError=append:/ROOT/state/routa/log/meilisearch-1.12.log
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
