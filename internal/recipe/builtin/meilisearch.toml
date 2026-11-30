@@ -1,0 +1,23 @@
+# Meilisearch, a search engine. Each version runs on its own.
+name = "meilisearch"
+title = "Meilisearch"
+group = "search"
+instances = "version"
+
+[ports.api]
+default = 7700
+flag = "--http-addr"
+
+[program]
+name = "meilisearch"
+candidates = [
+  "meilisearch-{version}",
+  "meilisearch{version}",
+  "/usr/local/meilisearch/{version}/meilisearch",
+  "/opt/meilisearch/{version}/meilisearch",
+]
+
+[run]
+args = ["--env", "development", "--http-addr", "127.0.0.1:{port.api}", "--db-path", "{data_dir}"]
+log = true
+stop_timeout = 30

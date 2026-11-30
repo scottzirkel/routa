@@ -1,0 +1,20 @@
+# Mailpit catches the mail apps send and shows it in a web inbox.
+name = "mailpit"
+title = "Mailpit"
+group = "mail"
+instances = "single"
+
+[ports.web]
+default = 8025
+flag = "--listen"
+
+[ports.smtp]
+default = 1025
+flag = "--smtp"
+
+[program]
+name = "mailpit"
+
+[run]
+args = ["--listen", "127.0.0.1:{port.web}", "--smtp", "127.0.0.1:{port.smtp}", "--database", "{data_dir}/mailpit.db"]
+stop_timeout = 5

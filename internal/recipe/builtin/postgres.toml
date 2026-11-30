@@ -1,0 +1,40 @@
+# PostgreSQL. Each version runs on its own, and a version can have named
+# copies, such as one per project.
+name = "postgres"
+title = "Postgres"
+group = "db"
+instances = "version+name"
+
+[ports.main]
+default = 5432
+config_key = "port"
+
+[program]
+name = "postgres"
+candidates = [
+  "postgres-{version}",
+  "postgres{version}",
+  "/usr/lib/postgresql/{version}/bin/postgres",
+  "/usr/pgsql-{version}/bin/postgres",
+  "/opt/postgresql/{version}/bin/postgres",
+]
+
+[run]
+args = ["-D", "{data_dir}", "-c", "config_file={file.config}"]
+log = true
+stop_timeout = 30
+start_limit = true
+# Clear lock files a crashed server left behind, so a restart recovers.
+pre_start = ["db-repair"]
+
+[[files]]
+id = "config"
+path = "{config_dir}/postgresql.conf"
+template = '''
+listen_addresses = '127.0.0.1'
+port = {port.main}
+unix_socket_directories = '{run_dir}'
+external_pid_file = '{pid_file}'
+logging_collector = off
+log_destination = 'stderr'
+'''

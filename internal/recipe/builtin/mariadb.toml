@@ -1,0 +1,47 @@
+# MariaDB. Each version runs on its own, and a version can have named
+# copies, such as one per project.
+name = "mariadb"
+title = "MariaDB"
+group = "db"
+instances = "version+name"
+
+[ports.main]
+default = 3306
+config_key = "port"
+
+[program]
+name = "mariadbd"
+candidates = [
+  "mariadbd-{version}",
+  "mariadbd{version}",
+  "mysqld-{version}",
+  "mysqld{version}",
+  "/usr/lib/mariadb/{version}/bin/mariadbd",
+  "/usr/local/mariadb/{version}/bin/mariadbd",
+  "/opt/mariadb/{version}/bin/mariadbd",
+]
+fallbacks = ["mysqld"]
+
+[run]
+args = ["--defaults-file={file.config}"]
+stop_timeout = 30
+start_limit = true
+# Clear lock files a crashed server left behind, so a restart recovers.
+pre_start = ["db-repair"]
+
+[[files]]
+id = "config"
+path = "{config_dir}/my.cnf"
+template = '''
+[mysqld]
+bind-address=127.0.0.1
+port={port.main}
+datadir={data_dir}
+socket={socket}
+pid-file={pid_file}
+log-error={log_file}
+skip-networking=0
+
+[client]
+socket={socket}
+'''

@@ -1,0 +1,29 @@
+# Typesense, a search engine. Each version runs on its own.
+name = "typesense"
+title = "Typesense"
+group = "search"
+instances = "version"
+
+[ports.api]
+default = 8108
+flag = "--api-port"
+
+[program]
+name = "typesense-server"
+candidates = [
+  "typesense-server-{version}",
+  "typesense-server{version}",
+  "typesense-{version}",
+  "typesense{version}",
+  "/usr/local/typesense/{version}/typesense-server",
+  "/opt/typesense/{version}/typesense-server",
+]
+
+[run]
+args = ["--data-dir", "{data_dir}", "--api-key", "{var.api_key}", "--listen-address", "127.0.0.1", "--api-port", "{port.api}", "--enable-cors"]
+log = true
+stop_timeout = 30
+
+[vars]
+# A fixed key, since the server only listens on this machine.
+api_key = "routa-local-dev"

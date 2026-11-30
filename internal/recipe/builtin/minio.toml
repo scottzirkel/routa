@@ -1,0 +1,42 @@
+# MinIO, S3-compatible object storage. Each version runs on its own.
+name = "minio"
+title = "MinIO"
+group = "storage"
+instances = "version"
+
+[ports.api]
+default = 9000
+flag = "--address"
+
+[ports.console]
+default = 9001
+flag = "--console-address"
+
+[program]
+name = "minio"
+candidates = [
+  "minio-{version}",
+  "minio{version}",
+  "/usr/local/minio/{version}/minio",
+  "/opt/minio/{version}/minio",
+]
+
+[run]
+args = ["server", "--address", "127.0.0.1:{port.api}", "--console-address", "127.0.0.1:{port.console}", "{data_dir}"]
+env_file = "{file.env}"
+log = true
+stop_timeout = 30
+
+[vars]
+# Fixed credentials, since the server only listens on this machine.
+root_user = "routa"
+root_password = "routa-local-dev"
+
+[[files]]
+id = "env"
+path = "{config_dir}/env"
+mode = "0600"
+template = '''
+MINIO_ROOT_USER={var.root_user}
+MINIO_ROOT_PASSWORD={var.root_password}
+'''

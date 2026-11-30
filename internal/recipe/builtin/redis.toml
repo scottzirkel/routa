@@ -1,0 +1,37 @@
+# Redis, the in-memory data store. routa runs one Redis for every site.
+name = "redis"
+title = "Redis"
+group = "redis"
+instances = "single"
+
+[ports.main]
+default = 6379
+config_key = "port"
+
+[program]
+name = "redis-server"
+
+[run]
+args = ["{file.config}"]
+stop_timeout = 5
+
+[vars]
+# Redis has 16 databases by default. Each routa workspace that is not a
+# Laravel app takes four, so routa offers more. Empty databases cost nothing.
+databases = "64"
+
+[[files]]
+id = "config"
+path = "{config_dir}/redis.conf"
+template = '''
+bind 127.0.0.1 ::1
+protected-mode yes
+port {port.main}
+daemonize no
+supervised no
+dir {data_dir}
+dbfilename dump.rdb
+appendonly yes
+pidfile {pid_file}
+databases {var.databases}
+'''
