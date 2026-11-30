@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -31,6 +31,8 @@ func MailpitWithPorts(webPort, smtpPort string) Definition {
 	}
 }
 
+func mailpitRecipe() *recipe.Recipe { return recipe.MustBuiltin("mailpit") }
+
 func MailpitWebAddr() string {
 	return "127.0.0.1:" + MailpitWebPort
 }
@@ -40,7 +42,7 @@ func MailpitSMTPAddr() string {
 }
 
 func MailpitDataDir() string {
-	return filepath.Join(paths.DataDir(), "services", "mailpit")
+	return mailpitRecipe().DataDir(recipe.Instance{})
 }
 
 func MailpitDatabasePath() string {
@@ -65,12 +67,7 @@ func MailpitUnitSpecWithPorts(binary, webPort, smtpPort string) (supervisor.Spec
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("mailpit binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           MailpitUnitName,
-		Description:    "routa Mailpit",
-		Exec:           []string{binary, "--listen", "127.0.0.1:" + webPort, "--smtp", "127.0.0.1:" + smtpPort, "--database", MailpitDatabasePath()},
-		StopTimeoutSec: 5,
-	}, nil
+	return recipeSpec("mailpit", recipe.Instance{Binary: binary, Ports: map[string]string{"web": webPort, "smtp": smtpPort}})
 }
 
 func EnsureMailpitDataDir() error {

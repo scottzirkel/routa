@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -19,18 +20,6 @@ const (
 	redisBindHostIPv4 = "127.0.0.1"
 )
 
-const redisConfigTmpl = `bind 127.0.0.1 ::1
-protected-mode yes
-port {{.Port}}
-daemonize no
-supervised no
-dir {{.DataDir}}
-dbfilename dump.rdb
-appendonly yes
-pidfile {{.PIDFile}}
-databases {{.Databases}}
-`
-
 // RedisDatabases is how many databases routa's Redis offers. Redis defaults
 // to 16; each routa workspace takes four (two for the app, two for its
 // tests), so routa raises it. Empty databases cost nothing.
@@ -40,12 +29,7 @@ const RedisDatabases = 64
 // configure.
 const redisDefaultDatabases = 16
 
-type redisConfigData struct {
-	DataDir   string
-	PIDFile   string
-	Port      string
-	Databases int
-}
+func redisRecipe() *recipe.Recipe { return recipe.MustBuiltin("redis") }
 
 func Redis() Definition {
 	return RedisWithPort(RedisDefaultPort)
@@ -68,15 +52,16 @@ func RedisAddr(port string) string {
 }
 
 func RedisDataDir() string {
-	return filepath.Join(paths.DataDir(), "services", "redis")
+	return redisRecipe().DataDir(recipe.Instance{})
 }
 
 func RedisConfigPath() string {
-	return filepath.Join(paths.ConfigDir(), "services", "redis", "redis.conf")
+	path, _ := redisRecipe().FilePath("config", recipe.Instance{})
+	return path
 }
 
 func RedisPIDFile() string {
-	return filepath.Join(paths.RunDir(), "redis.pid")
+	return redisRecipe().PIDFile(recipe.Instance{})
 }
 
 func RenderRedisUnit(binary string) (string, error) {
@@ -87,12 +72,7 @@ func RedisUnitSpec(binary string) (supervisor.Spec, error) {
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("redis binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           RedisUnitName,
-		Description:    "routa Redis",
-		Exec:           []string{binary, RedisConfigPath()},
-		StopTimeoutSec: 5,
-	}, nil
+	return recipeSpec("redis", recipe.Instance{Binary: binary})
 }
 
 func RenderRedisConfig() (string, error) {
@@ -103,12 +83,7 @@ func RenderRedisConfigWithPort(port string) (string, error) {
 	if err := ValidateRedisPort(port); err != nil {
 		return "", err
 	}
-	return render("redis-config", redisConfigTmpl, redisConfigData{
-		DataDir:   RedisDataDir(),
-		PIDFile:   RedisPIDFile(),
-		Port:      port,
-		Databases: RedisDatabases,
-	})
+	return recipeFile("redis", "config", recipe.Instance{Ports: map[string]string{"main": port}})
 }
 
 func WriteRedisConfig() error {
