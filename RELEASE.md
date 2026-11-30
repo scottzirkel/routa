@@ -53,6 +53,7 @@ Before `v1.0.0`, minor releases may still include breaking changes, but prefer c
 
    ```bash
    scripts/update-homebrew-formula.sh X.Y.Z
+   gh workflow run tap-check.yml   # installs from the tap on a Mac runner
    ```
 
 8. PHP builds publish themselves. The `php builds` workflow runs every Monday,

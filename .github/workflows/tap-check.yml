@@ -1,0 +1,28 @@
+name: tap check
+
+# Installs routa from the Homebrew tap on a Mac and runs the formula's test,
+# so a release's `brew install scottzirkel/routa/routa` is known to work.
+# Run it by hand after scripts/update-homebrew-formula.sh.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Install from the tap
+        run: brew install scottzirkel/routa/routa
+      - name: Formula test
+        run: brew test scottzirkel/routa/routa
+      - name: Audit the formula
+        run: brew audit --formula scottzirkel/routa/routa
+      - name: Version
+        run: routa version
