@@ -8,13 +8,11 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
-	TypesenseBinaryName  = "typesense-server"
-	TypesenseAPIKey      = "routa-local-dev"
-	TypesenseAddr        = "127.0.0.1"
 	TypesenseDefaultPort = "8108"
 )
 
@@ -28,16 +26,18 @@ func ValidateTypesenseVersion(version string) error {
 	return validateVersionLabel("Typesense", version)
 }
 
+func typesenseRecipe() *recipe.Recipe { return recipe.MustBuiltin("typesense") }
+
 func TypesenseUnitName(version string) string {
-	return "routa-typesense@" + version + ".service"
+	return typesenseRecipe().Unit(recipe.Instance{Version: version})
 }
 
 func TypesenseDataDir(version string) string {
-	return filepath.Join(paths.DataDir(), "services", "typesense", version)
+	return typesenseRecipe().DataDir(recipe.Instance{Version: version})
 }
 
 func TypesenseLogPath(version string) string {
-	return filepath.Join(paths.LogDir(), "typesense-"+version+".log")
+	return typesenseRecipe().LogFile(recipe.Instance{Version: version})
 }
 
 func RenderTypesenseUnit(version, binary string) (string, error) {
@@ -58,13 +58,7 @@ func TypesenseUnitSpecWithPort(version, binary, port string) (supervisor.Spec, e
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("typesense binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           TypesenseUnitName(version),
-		Description:    "routa Typesense " + version,
-		Exec:           []string{binary, "--data-dir", TypesenseDataDir(version), "--api-key", TypesenseAPIKey, "--listen-address", TypesenseAddr, "--api-port", port, "--enable-cors"},
-		LogFile:        TypesenseLogPath(version),
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("typesense", recipe.Instance{Version: version, Binary: binary, Ports: map[string]string{"api": port}})
 }
 
 func WriteTypesenseFiles(version, binary string) error {
@@ -120,22 +114,7 @@ func findTypesenseBinaryWith(version string, lookPath lookPathFunc, output comma
 }
 
 func typesenseBinaryCandidates(version string) []string {
-	major := majorVersionLabel(version)
-	return []string{
-		"typesense-server-" + version,
-		"typesense-server" + version,
-		"typesense-" + version,
-		"typesense" + version,
-		filepath.Join("/usr/local/typesense", version, "typesense-server"),
-		filepath.Join("/opt/typesense", version, "typesense-server"),
-		"typesense-server-" + major,
-		"typesense-server" + major,
-		"typesense-" + major,
-		"typesense" + major,
-		filepath.Join("/usr/local/typesense", major, "typesense-server"),
-		filepath.Join("/opt/typesense", major, "typesense-server"),
-		TypesenseBinaryName,
-	}
+	return typesenseRecipe().Candidates(version)
 }
 
 func InstalledTypesenseInstances() ([]TypesenseInstance, error) {

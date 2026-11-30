@@ -9,26 +9,15 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
-	MinIOBinaryName         = "minio"
 	MinIODefaultPort        = "9000"
 	MinIODefaultConsolePort = "9001"
-	MinIORootUser           = "routa"
-	MinIORootPassword       = "routa-local-dev"
 	minIOEnvFileMode        = 0o600
 )
-
-const minIOConfigTmpl = `MINIO_ROOT_USER={{.RootUser}}
-MINIO_ROOT_PASSWORD={{.RootPassword}}
-`
-
-type minIOConfigData struct {
-	RootUser     string
-	RootPassword string
-}
 
 type MinIOInstance struct {
 	Version string
@@ -40,20 +29,23 @@ func ValidateMinIOVersion(version string) error {
 	return validateVersionLabel("MinIO", version)
 }
 
+func minIORecipe() *recipe.Recipe { return recipe.MustBuiltin("minio") }
+
 func MinIOUnitName(version string) string {
-	return "routa-minio@" + version + ".service"
+	return minIORecipe().Unit(recipe.Instance{Version: version})
 }
 
 func MinIODataDir(version string) string {
-	return filepath.Join(paths.DataDir(), "services", "minio", version)
+	return minIORecipe().DataDir(recipe.Instance{Version: version})
 }
 
 func MinIOConfigPath(version string) string {
-	return filepath.Join(paths.ConfigDir(), "services", "minio", version, "env")
+	path, _ := minIORecipe().FilePath("env", recipe.Instance{Version: version})
+	return path
 }
 
 func MinIOLogPath(version string) string {
-	return filepath.Join(paths.LogDir(), "minio-"+version+".log")
+	return minIORecipe().LogFile(recipe.Instance{Version: version})
 }
 
 func RenderMinIOUnit(version, binary string) (string, error) {
@@ -77,21 +69,11 @@ func MinIOUnitSpecWithPorts(version, binary, port, consolePort string) (supervis
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("minio binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           MinIOUnitName(version),
-		Description:    "routa MinIO " + version,
-		EnvFile:        MinIOConfigPath(version),
-		Exec:           []string{binary, "server", "--address", "127.0.0.1:" + port, "--console-address", "127.0.0.1:" + consolePort, MinIODataDir(version)},
-		LogFile:        MinIOLogPath(version),
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("minio", recipe.Instance{Version: version, Binary: binary, Ports: map[string]string{"api": port, "console": consolePort}})
 }
 
 func RenderMinIOConfig() (string, error) {
-	return render("minio-config", minIOConfigTmpl, minIOConfigData{
-		RootUser:     MinIORootUser,
-		RootPassword: MinIORootPassword,
-	})
+	return recipeFile("minio", "env", recipe.Instance{})
 }
 
 func WriteMinIOFiles(version, binary string) error {
@@ -158,18 +140,7 @@ func findMinIOBinaryWith(version string, lookPath lookPathFunc, output commandOu
 }
 
 func minIOBinaryCandidates(version string) []string {
-	major := majorVersionLabel(version)
-	return []string{
-		"minio-" + version,
-		"minio" + version,
-		filepath.Join("/usr/local/minio", version, "minio"),
-		filepath.Join("/opt/minio", version, "minio"),
-		"minio-" + major,
-		"minio" + major,
-		filepath.Join("/usr/local/minio", major, "minio"),
-		filepath.Join("/opt/minio", major, "minio"),
-		MinIOBinaryName,
-	}
+	return minIORecipe().Candidates(version)
 }
 
 func InstalledMinIOInstances() ([]MinIOInstance, error) {

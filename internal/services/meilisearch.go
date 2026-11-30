@@ -2,18 +2,17 @@ package services
 
 import (
 	"fmt"
-	"github.com/scottzirkel/routa/internal/recipe"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
-	MeilisearchBinaryName  = "meilisearch"
 	MeilisearchDefaultPort = "7700"
 )
 
