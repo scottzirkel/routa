@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
 	"github.com/scottzirkel/routa/internal/supervisor"
@@ -164,17 +165,8 @@ func mailpitPortsFromCommand(cmd *cobra.Command, args []string, webPort, smtpPor
 }
 
 func mailpitConfiguredPorts() (string, string, error) {
-	webPort, smtpPort, err := mailpitPorts("", "")
-	if err != nil {
-		return "", "", err
-	}
-	args, err := supervisor.ExecArgs(services.MailpitUnitName)
-	if err != nil {
-		return webPort, smtpPort, nil
-	}
-	webPort = execFlagPort(args, "--listen", webPort)
-	smtpPort = execFlagPort(args, "--smtp", smtpPort)
-	return webPort, smtpPort, nil
+	r := recipe.MustBuiltin("mailpit")
+	return services.ConfiguredPort(r, recipe.Instance{}, "web"), services.ConfiguredPort(r, recipe.Instance{}, "smtp"), nil
 }
 
 func mailpitStatusHeader(webPort, smtpPort string) string {

@@ -286,3 +286,40 @@ func configValue(path, key string) (string, error) {
 	}
 	return "", fmt.Errorf("%s not found in %s", key, path)
 }
+
+// FindRecipe is the recipe for the service called name.
+func FindRecipe(name string) (*recipe.Recipe, bool) {
+	for _, r := range Recipes() {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return nil, false
+}
+
+// GroupRecipes are the recipes in a group, such as "search", by name.
+func GroupRecipes(group string) []*recipe.Recipe {
+	var out []*recipe.Recipe
+	for _, r := range Recipes() {
+		if r.Group == group {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ValidateInstance checks inst's version and name are safe to use in unit
+// names and paths. Error messages name the service by its title.
+func ValidateInstance(r *recipe.Recipe, inst recipe.Instance) error {
+	return validateInstance(r, inst)
+}
+
+// ConfiguredPort is inst's port with label, as ConfiguredPorts reads it.
+func ConfiguredPort(r *recipe.Recipe, inst recipe.Instance, label string) string {
+	for _, p := range ConfiguredPorts(r, inst) {
+		if p.Label == label {
+			return p.Port
+		}
+	}
+	return r.Port(inst, label)
+}

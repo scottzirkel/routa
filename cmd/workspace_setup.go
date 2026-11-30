@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/supervisor"
 	"github.com/scottzirkel/routa/internal/workspace"
@@ -297,37 +298,65 @@ type serviceSpec struct {
 	version string
 }
 
-var versionedServices = map[string]func(string) error{
-	"meilisearch": services.ValidateMeilisearchVersion,
-	"typesense":   services.ValidateTypesenseVersion,
-	"minio":       services.ValidateMinIOVersion,
-}
-
 func parseServiceSpec(s string) (serviceSpec, error) {
 	name, version, hasVersion := strings.Cut(strings.TrimSpace(s), ":")
 	name = strings.ToLower(name)
 	if name == "mail" {
 		name = "mailpit"
 	}
-	switch name {
-	case "redis", "mailpit":
+	r, ok := services.FindRecipe(name)
+	if name == "pgsql" || name == "db" || (ok && r.Group == "db") {
+		return serviceSpec{}, fmt.Errorf("--service %s: databases are not started this way; the workspace copies the parent's database, so its server is already running", s)
+	}
+	if !ok {
+		return serviceSpec{}, fmt.Errorf("unknown service %q: %s", s, serviceChoices())
+	}
+	if r.Instances == recipe.Single {
 		if hasVersion {
 			return serviceSpec{}, fmt.Errorf("routa runs one %s, so --service %s takes no version", name, name)
 		}
 		return serviceSpec{name: name}, nil
-	case "mysql", "mariadb", "postgres", "pgsql", "db":
-		return serviceSpec{}, fmt.Errorf("--service %s: databases are not started this way; the workspace copies the parent's database, so its server is already running", s)
-	}
-	validate, ok := versionedServices[name]
-	if !ok {
-		return serviceSpec{}, fmt.Errorf("unknown service %q: use redis, mailpit, meilisearch, typesense, or minio, with a version for the last three, such as meilisearch:1.12", s)
 	}
 	if hasVersion {
-		if err := validate(version); err != nil {
+		if err := services.ValidateInstance(r, recipe.Instance{Version: version}); err != nil {
 			return serviceSpec{}, err
 		}
 	}
 	return serviceSpec{name: name, version: version}, nil
+}
+
+// serviceChoices lists the services --service takes.
+func serviceChoices() string {
+	var all, versioned []string
+	for _, r := range services.Recipes() {
+		if r.Group == "db" {
+			continue
+		}
+		all = append(all, r.Name)
+		if r.Instances != recipe.Single {
+			versioned = append(versioned, r.Name)
+		}
+	}
+	return "use " + orList(all) + ", with a version for " + orList(versioned) + ", such as " + versioned[0] + ":1.12"
+}
+
+// orList joins items as "a, b, or c".
+func orList(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " or " + items[1]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + ", or " + items[len(items)-1]
+}
+
+// serviceRecipe is the recipe for the service s names.
+func (s serviceSpec) serviceRecipe() *recipe.Recipe {
+	r, _ := services.FindRecipe(s.name)
+	return r
 }
 
 func (s serviceSpec) label() string {
@@ -338,81 +367,55 @@ func (s serviceSpec) label() string {
 }
 
 func (s serviceSpec) unit() string {
-	switch s.name {
-	case "redis":
-		return services.RedisUnitName
-	case "mailpit":
-		return services.MailpitUnitName
-	case "meilisearch":
-		return services.MeilisearchUnitName(s.version)
-	case "typesense":
-		return services.TypesenseUnitName(s.version)
-	case "minio":
-		return services.MinIOUnitName(s.version)
+	r := s.serviceRecipe()
+	if r == nil {
+		return ""
 	}
-	return ""
+	return r.Unit(recipe.Instance{Version: s.version})
 }
 
 // startArgs is the routa command that starts the service on the ports its
 // unit already has, so starting it never moves it.
 func (s serviceSpec) startArgs() ([]string, error) {
-	switch s.name {
-	case "redis":
-		return []string{"redis", "start"}, nil
-	case "mailpit":
-		web, smtp, err := mailpitConfiguredPorts()
-		if err != nil {
-			return nil, err
-		}
-		return []string{"mail", "start", "on", web, "--smtp-port", smtp}, nil
-	case "meilisearch", "typesense":
-		port, err := searchConfiguredPort(s.name, s.version)
-		if err != nil {
-			return nil, err
-		}
-		return []string{"search", "start", s.name, s.version, "on", port}, nil
-	case "minio":
-		api, console, err := minIOConfiguredPorts(s.version)
-		if err != nil {
-			return nil, err
-		}
-		return []string{"storage", "start", "minio", s.version, "on", api, "--console-port", console}, nil
+	r := s.serviceRecipe()
+	if r == nil {
+		return nil, fmt.Errorf("unknown service %s", s.name)
 	}
-	return nil, fmt.Errorf("unknown service %s", s.name)
+	args := []string{r.Group, "start"}
+	if r.Instances != recipe.Single {
+		args = append(args, r.Name, s.version)
+	}
+	// Ports kept in a config file stay put on their own; ports kept on the
+	// command line are passed again.
+	first := true
+	for _, p := range services.ConfiguredPorts(r, recipe.Instance{Version: s.version}) {
+		if r.Ports[p.Label].Flag == "" {
+			continue
+		}
+		if first {
+			args = append(args, "on", p.Port)
+			first = false
+			continue
+		}
+		args = append(args, "--"+p.Label+"-port", p.Port)
+	}
+	return args, nil
 }
 
 // withVersion fills in a missing version: the one that is running, or else
 // the only one installed.
 func (s serviceSpec) withVersion() (serviceSpec, error) {
-	if _, versioned := versionedServices[s.name]; !versioned || s.version != "" {
+	r := s.serviceRecipe()
+	if r == nil || r.Instances == recipe.Single || s.version != "" {
 		return s, nil
 	}
+	installed, err := services.InstalledInstances(r)
+	if err != nil {
+		return s, err
+	}
 	var versions []string
-	switch s.name {
-	case "meilisearch":
-		installed, err := services.InstalledMeilisearchInstances()
-		if err != nil {
-			return s, err
-		}
-		for _, i := range installed {
-			versions = append(versions, i.Version)
-		}
-	case "typesense":
-		installed, err := services.InstalledTypesenseInstances()
-		if err != nil {
-			return s, err
-		}
-		for _, i := range installed {
-			versions = append(versions, i.Version)
-		}
-	case "minio":
-		installed, err := services.InstalledMinIOInstances()
-		if err != nil {
-			return s, err
-		}
-		for _, i := range installed {
-			versions = append(versions, i.Version)
-		}
+	for _, i := range installed {
+		versions = append(versions, i.Version)
 	}
 	for _, v := range versions {
 		if supervisor.IsActive(serviceSpec{name: s.name, version: v}.unit()) {

@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
 	"github.com/scottzirkel/routa/internal/supervisor"
@@ -148,27 +150,15 @@ var searchListJSON bool
 
 func searchListEntries() ([]serviceListEntry, error) {
 	entries := []serviceListEntry{}
-	meiliInstances, err := services.InstalledMeilisearchInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range meiliInstances {
-		port, err := searchConfiguredPort("meilisearch", i.Version)
+	for _, r := range services.GroupRecipes("search") {
+		instances, err := services.InstalledInstances(r)
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, serviceListEntry{Engine: "meilisearch", Version: i.Version, Port: port, Unit: i.Unit, DataDir: i.DataDir})
-	}
-	typesenseInstances, err := services.InstalledTypesenseInstances()
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range typesenseInstances {
-		port, err := searchConfiguredPort("typesense", i.Version)
-		if err != nil {
-			return nil, err
+		for _, inst := range instances {
+			port := services.ConfiguredPort(r, inst, r.PortLabels()[0])
+			entries = append(entries, serviceListEntry{Engine: r.Name, Version: inst.Version, Port: port, Unit: r.Unit(inst), DataDir: r.DataDir(inst)})
 		}
-		entries = append(entries, serviceListEntry{Engine: "typesense", Version: i.Version, Port: port, Unit: i.Unit, DataDir: i.DataDir})
 	}
 	return entries, nil
 }
@@ -194,14 +184,23 @@ func searchEngineVersionArgs(_ *cobra.Command, args []string) error {
 	if len(args) != 2 {
 		return fmt.Errorf("requires engine and version")
 	}
-	switch args[0] {
-	case "meilisearch":
-		return services.ValidateMeilisearchVersion(args[1])
-	case "typesense":
-		return services.ValidateTypesenseVersion(args[1])
-	default:
-		return fmt.Errorf("unsupported search engine %q (supported: meilisearch, typesense)", args[0])
+	r, err := searchRecipe(args[0])
+	if err != nil {
+		return err
 	}
+	return services.ValidateInstance(r, recipe.Instance{Version: args[1]})
+}
+
+// searchRecipe is the recipe for a search engine.
+func searchRecipe(engine string) (*recipe.Recipe, error) {
+	if r, ok := services.FindRecipe(engine); ok && r.Group == "search" {
+		return r, nil
+	}
+	var names []string
+	for _, r := range services.GroupRecipes("search") {
+		names = append(names, r.Name)
+	}
+	return nil, fmt.Errorf("unsupported search engine %q (supported: %s)", engine, strings.Join(names, ", "))
 }
 
 func searchEngineVersionPortArgs(cmd *cobra.Command, args []string) error {
@@ -212,23 +211,17 @@ func searchEngineVersionPortArgs(cmd *cobra.Command, args []string) error {
 }
 
 func ensureSearchService(engine, version, port string) error {
-	switch engine {
-	case "meilisearch":
-		return services.EnsureMeilisearchWithPort(version, port)
-	case "typesense":
-		return services.EnsureTypesenseWithPort(version, port)
-	default:
-		return fmt.Errorf("unsupported search engine %q (supported: meilisearch, typesense)", engine)
+	r, err := searchRecipe(engine)
+	if err != nil {
+		return err
 	}
+	return services.EnsureInstance(r, recipe.Instance{Version: version, Ports: map[string]string{r.PortLabels()[0]: port}})
 }
 
 func searchPort(engine, port string) (string, error) {
 	if port == "" {
-		switch engine {
-		case "meilisearch":
-			port = services.MeilisearchDefaultPort
-		case "typesense":
-			port = services.TypesenseDefaultPort
+		if r, err := searchRecipe(engine); err == nil {
+			port = r.Port(recipe.Instance{}, r.PortLabels()[0])
 		}
 	}
 	if err := services.ValidateTCPPort(engine, port); err != nil {
@@ -246,34 +239,19 @@ func searchPortFromCommand(cmd *cobra.Command, args []string, engine, flagPort s
 }
 
 func searchUnitName(engine, version string) string {
-	switch engine {
-	case "meilisearch":
-		return services.MeilisearchUnitName(version)
-	case "typesense":
-		return services.TypesenseUnitName(version)
-	default:
+	r, err := searchRecipe(engine)
+	if err != nil {
 		return ""
 	}
+	return r.Unit(recipe.Instance{Version: version})
 }
 
 func searchConfiguredPort(engine, version string) (string, error) {
-	fallback, err := searchPort(engine, "")
+	r, err := searchRecipe(engine)
 	if err != nil {
 		return "", err
 	}
-	unit := searchUnitName(engine, version)
-	args, err := supervisor.ExecArgs(unit)
-	if err != nil {
-		return fallback, nil
-	}
-	switch engine {
-	case "meilisearch":
-		return execFlagPort(args, "--http-addr", fallback), nil
-	case "typesense":
-		return execFlagPort(args, "--api-port", fallback), nil
-	default:
-		return "", fmt.Errorf("unsupported search engine %q (supported: meilisearch, typesense)", engine)
-	}
+	return services.ConfiguredPort(r, recipe.Instance{Version: version}, r.PortLabels()[0]), nil
 }
 
 func searchStatusHeader(unit, port string) string {

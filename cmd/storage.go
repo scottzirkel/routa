@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/scottzirkel/routa/internal/recipe"
 	"github.com/scottzirkel/routa/internal/services"
 	"github.com/scottzirkel/routa/internal/site"
 	"github.com/scottzirkel/routa/internal/supervisor"
@@ -221,17 +222,9 @@ func minIOPortsFromCommand(cmd *cobra.Command, args []string, flagPort, consoleP
 }
 
 func minIOConfiguredPorts(version string) (string, string, error) {
-	apiPort, consolePort, err := minIOPorts("", "")
-	if err != nil {
-		return "", "", err
-	}
-	args, err := supervisor.ExecArgs(services.MinIOUnitName(version))
-	if err != nil {
-		return apiPort, consolePort, nil
-	}
-	apiPort = execFlagPort(args, "--address", apiPort)
-	consolePort = execFlagPort(args, "--console-address", consolePort)
-	return apiPort, consolePort, nil
+	r := recipe.MustBuiltin("minio")
+	inst := recipe.Instance{Version: version}
+	return services.ConfiguredPort(r, inst, "api"), services.ConfiguredPort(r, inst, "console"), nil
 }
 
 func minIOStatusHeader(unit, apiPort, consolePort string) string {

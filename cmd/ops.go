@@ -769,31 +769,6 @@ func doctorOutputHasVersion(output, requested string) bool {
 	return false
 }
 
-// execFlagPort is the port in the value after flag in a saved command
-// line, or fallback when the flag is not there.
-func execFlagPort(args []string, flag, fallback string) string {
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == flag {
-			return portFromAddr(args[i+1], fallback)
-		}
-	}
-	return fallback
-}
-
-func portFromAddr(addr, fallback string) string {
-	addr = strings.Trim(addr, `"'`)
-	if addr == "" {
-		return fallback
-	}
-	if _, port, err := net.SplitHostPort(addr); err == nil {
-		return port
-	}
-	if i := strings.LastIndex(addr, ":"); i >= 0 && i < len(addr)-1 {
-		return addr[i+1:]
-	}
-	return addr
-}
-
 func serviceActive(services []doctorService, name string) bool {
 	for _, service := range services {
 		if service.Name == name {

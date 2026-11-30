@@ -70,6 +70,22 @@ func TestServiceStartArgsKeepTheConfiguredPorts(t *testing.T) {
 	if args, _ := (serviceSpec{name: "redis"}).startArgs(); !reflect.DeepEqual(args, []string{"redis", "start"}) {
 		t.Fatalf("redis args = %q", args)
 	}
+	want := []string{"storage", "start", "minio", "2025", "on", "9000", "--console-port", "9001"}
+	if args, _ := (serviceSpec{name: "minio", version: "2025"}).startArgs(); !reflect.DeepEqual(args, want) {
+		t.Fatalf("minio args = %q, want %q", args, want)
+	}
+	want = []string{"mail", "start", "on", "8025", "--smtp-port", "1025"}
+	if args, _ := (serviceSpec{name: "mailpit"}).startArgs(); !reflect.DeepEqual(args, want) {
+		t.Fatalf("mailpit args = %q, want %q", args, want)
+	}
+}
+
+func TestUnknownServiceListsTheChoices(t *testing.T) {
+	_, err := parseServiceSpec("elasticsearch")
+	want := `unknown service "elasticsearch": use redis, mailpit, meilisearch, typesense, or minio, with a version for meilisearch, typesense, or minio, such as meilisearch:1.12`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
+	}
 }
 
 func TestPlanWorkspaceSetupCombinesTheSiteAndFlags(t *testing.T) {
