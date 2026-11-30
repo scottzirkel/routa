@@ -1,7 +1,8 @@
 name: ci
 
 # Tests every push on Linux and macOS, and smoke-tests routa end to end on a
-# Mac: launch agents, DNS, HTTPS trust, sites, PHP, Redis, cutover, uninstall.
+# Mac: launch agents, DNS, HTTPS trust, *.test on ports 80 and 443, sites,
+# PHP, Redis, uninstall.
 
 on:
   push:

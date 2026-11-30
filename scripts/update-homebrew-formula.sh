@@ -46,13 +46,15 @@ class Routa < Formula
 
   def caveats
     <<~TEXT
-      Set routa up (asks for your password to trust its HTTPS certificate):
+      Set routa up (asks for your password once):
         routa install
 
-      Then move it onto ports 80 and 443 and route *.test through it:
-        routa cutover
+      Then, in a project folder:
+        routa link
+      and open https://<folder>.test.
 
-      If Laravel Valet or Herd is running, stop it first.
+      Coming from Laravel Sail? Run "sail down" first: Sail's Docker holds
+      port 80. Quit Herd or Valet the same way.
     TEXT
   end
 

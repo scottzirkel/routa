@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -35,6 +36,10 @@ func runInit(_ *cobra.Command, _ []string) error {
 	fmt.Println()
 	if blocking > 0 {
 		return fmt.Errorf("%d blocking issue(s) — resolve and re-run", blocking)
+	}
+	if runtime.GOOS == "darwin" {
+		fmt.Println("Checks pass. Next: `routa install`.")
+		return nil
 	}
 	fmt.Println("Checks pass. Next: `routa install` (alt ports). Then `routa cutover` when ready.")
 	return nil

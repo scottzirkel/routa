@@ -1,6 +1,12 @@
 package diag
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/scottzirkel/routa/internal/macsys"
+)
 
 func TestRequiredBinaryAbsenceFails(t *testing.T) {
 	check := checkRequiredBinary("definitely-not-installed-routa-test-bin", "install it")
@@ -29,11 +35,24 @@ func TestMacResolverCheckByOwner(t *testing.T) {
 	}{
 		{"routa", OK, "sends *.test to routa's DNS"},
 		{"other", Warn, "written by another tool"},
-		{"", OK, "not present"},
+		{"", Warn, "not present"},
 	} {
 		c := checkMacResolver(tt.owner)
 		if c.Status != tt.status || c.Detail != tt.detail {
 			t.Fatalf("checkMacResolver(%q) = %s %q, want %s %q", tt.owner, c.Status, c.Detail, tt.status, tt.detail)
 		}
+	}
+}
+
+func TestMacPortsCheck(t *testing.T) {
+	if c := checkMacPorts(false, nil); c.Status != Warn || !strings.Contains(c.Hint, "routa install") {
+		t.Fatalf("not installed: %+v", c)
+	}
+	if c := checkMacPorts(true, nil); c.Status != OK {
+		t.Fatalf("working: %+v", c)
+	}
+	err := fmt.Errorf("%w on 127.0.0.1:80", macsys.ErrRelayDown)
+	if c := checkMacPorts(true, err); c.Status != Fail || !strings.Contains(c.Hint, macsys.DaemonLog) {
+		t.Fatalf("relay down: %+v", c)
 	}
 }

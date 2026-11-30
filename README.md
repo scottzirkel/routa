@@ -1216,22 +1216,43 @@ routa works the same way on a Mac, with these differences:
 - routa's services run as launch agents (`dev.routa.*`) in
   `~/Library/LaunchAgents`, not systemd user services. Their output goes to
   `~/.local/state/routa/log/`; `routa logs` shows Caddy and DNS.
-- `routa install` trusts Caddy's root certificate in the System keychain, which
-  Safari and Chrome read. It asks for your password once.
-- `routa cutover` writes `/etc/resolver/test`, which sends `*.test` lookups to
-  routa's DNS on port 1053. macOS lets a normal user bind ports 80 and 443
-  only on all network interfaces, and routa keeps Caddy on 127.0.0.1. So
-  Caddy stays on 8080 and 8443, and cutover adds a pf rule (macOS's packet
-  filter) that forwards 127.0.0.1:80 and :443 to them. A small launch daemon,
-  `/Library/LaunchDaemons/dev.routa.pf.plist`, loads that rule at startup.
-  `routa cutover --rollback` removes the file, the rule, and the daemon.
-- If Laravel Valet or Herd is running, cutover refuses until you stop it
-  (`valet stop`, or quit Herd), since it holds ports 80 and 443. If it wrote
-  its own `/etc/resolver/test`, cutover sets that aside and rollback puts it
-  back.
+- `routa install` does the whole setup, and there is no separate cutover. It
+  asks for your password once, then:
+  - trusts Caddy's root certificate in the System keychain, which Safari and
+    Chrome read;
+  - writes `/etc/resolver/test`, which sends `*.test` lookups to routa's DNS
+    on port 1053;
+  - installs a small launch daemon, `dev.routa.forward`, that relays
+    127.0.0.1 ports 80 and 443 to Caddy on 8080 and 8443. macOS lets a normal
+    user bind ports 80 and 443 only on all network interfaces, and routa keeps
+    Caddy on 127.0.0.1. The daemon runs a root-owned copy of routa from
+    `/Library/PrivilegedHelperTools` and gives up root once it holds the
+    ports. Its log is `/Library/Logs/dev.routa.forward.log`.
+- After install, `routa link` in a project folder and open
+  `https://<folder>.test`. `routa uninstall` undoes everything above.
+- If another program holds ports 80 and 443 (Docker running Sail, Herd or
+  Valet), install says so. Stop it and routa takes the ports over within a
+  few seconds. If Valet or Herd wrote its own `/etc/resolver/test`, install
+  sets it aside and uninstall puts it back.
 - MySQL comes from Homebrew (`brew install mysql@8.4`), not routa's download.
 - PHP comes from routa's own Mac builds of 8.3, 8.4 and 8.5, with Xdebug and
   pcov. They need nothing beyond macOS itself.
+
+### Coming from Laravel Sail
+
+1. Stop Sail's containers in each project: `sail down`. Sail's Docker holds
+   port 80 while it runs.
+2. Install the services you used from Homebrew, for example
+   `brew install mysql@8.4 redis mailpit`, and start them with routa:
+   `routa db start mysql 8.4`, `routa redis start`, `routa mail start`.
+   To keep Sail's database login, run
+   `routa db credentials mysql 8.4 --user sail --password password`.
+3. In the project's `.env`, point the hosts at this Mac instead of Sail's
+   containers: `DB_HOST=127.0.0.1`, `REDIS_HOST=127.0.0.1`,
+   `MAIL_HOST=127.0.0.1` (Mailpit's SMTP port stays 1025), and
+   `APP_URL=https://<folder>.test`.
+4. `routa link` in the project folder, `routa php install 8.4`, then open
+   `https://<folder>.test`.
 
 Known gaps in the beta: launchd has no limit on restarts, so a service that
 fails on every start keeps retrying (`routa doctor` reports it), and services
@@ -1262,7 +1283,7 @@ start in no fixed order.
 ## Uninstall
 
 ```bash
-routa cutover --rollback        # if cutover was done
+routa cutover --rollback        # Linux, if cutover was done
 routa uninstall --purge         # remove services, untrust CA, wipe routa state/data/config
 ```
 

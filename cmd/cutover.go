@@ -2,11 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
 	"github.com/scottzirkel/routa/internal/cutover"
+	"github.com/scottzirkel/routa/internal/macsys"
 )
 
 var (
@@ -31,12 +34,21 @@ will detect the changed state and finish the user-side swap (Caddy → :80/:443)
 }
 
 func init() {
+	if runtime.GOOS == "darwin" {
+		cutoverCmd.Short = "Not needed on macOS: routa install does it"
+		cutoverCmd.Long = `On macOS there is no separate cutover. routa install sends *.test and
+ports 80 and 443 to routa, and routa uninstall undoes it.`
+	}
 	cutoverCmd.Flags().BoolVar(&cutoverPlanOnly, "plan", false, "only show the plan; do not finalize")
 	cutoverCmd.Flags().BoolVar(&cutoverRollback, "rollback", false, "reverse a previous cutover")
 	rootCmd.AddCommand(cutoverCmd)
 }
 
 func runCutover(_ *cobra.Command, _ []string) error {
+	if runtime.GOOS == "darwin" {
+		macCutover(os.Stdout, cutoverRollback, macsys.Applied())
+		return nil
+	}
 	if cutoverRollback {
 		return runRollback()
 	}
@@ -125,6 +137,21 @@ func runRollback() error {
 	}
 	fmt.Println("✓ routa-caddy back on :8080/:8443. Legacy services can own the standard ports again.")
 	return nil
+}
+
+// macCutover explains that a Mac has no separate cutover: routa install
+// does it, and routa uninstall undoes it.
+func macCutover(w io.Writer, rollback, applied bool) {
+	switch {
+	case rollback:
+		fmt.Fprintln(w, "On macOS there is no cutover to roll back. To remove routa, including its")
+		fmt.Fprintln(w, "*.test routing and ports 80 and 443, run: routa uninstall")
+	case applied:
+		fmt.Fprintln(w, "Nothing to do: on macOS, routa install already sends *.test and ports 80 and 443 to routa.")
+	default:
+		fmt.Fprintln(w, "On macOS there is no separate cutover. Run routa install: it sends *.test and")
+		fmt.Fprintln(w, "ports 80 and 443 to routa, asking for your password once.")
+	}
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

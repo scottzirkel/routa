@@ -90,6 +90,12 @@ func RenderLaunchd(spec Spec, instance, logDir string) (string, error) {
 	}), nil
 }
 
+// RenderLaunchdDaemon renders a plist for a root launch daemon that runs
+// args at startup and again if it stops with an error.
+func RenderLaunchdDaemon(label, description string, args []string, logFile string) string {
+	return renderPlist(plistJob{Label: label, Description: description, Args: args, LogFile: logFile})
+}
+
 // defaultLaunchdLog is where a job's output goes when its spec names no
 // log file, since launchd has no journal.
 func defaultLaunchdLog(logDir, label string) string {

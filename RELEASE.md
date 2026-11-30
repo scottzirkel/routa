@@ -117,4 +117,4 @@ The initial release line was reconstructed from the first commits:
 
 ### Next
 
-- None.
+- macOS setup is one step: `routa install` asks for the password once and sends `*.test` and ports 80 and 443 to routa, with no cutover. A small root launch daemon relays 127.0.0.1:80 and :443 to Caddy and gives up root once it holds the ports, replacing v1.17.0's pf forward, which macOS skipped when another tool had turned pf on. `routa install` clears that pf forward, `routa uninstall` undoes everything, `routa cutover` on a Mac says it is not needed, and the README has steps for moving from Laravel Sail. Linux is unchanged.

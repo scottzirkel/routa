@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -42,6 +43,13 @@ func runUninstall(_ *cobra.Command, _ []string) error {
 	}
 	_ = supervisor.Remove(php.FPMUnitTemplate)
 	_ = supervisor.DaemonReload()
+
+	if runtime.GOOS == "darwin" {
+		fmt.Println("→ stop sending *.test and ports 80 and 443 to routa (will sudo)")
+		if err := runMacSystem("remove"); err != nil {
+			fmt.Fprintf(os.Stderr, "  warning: %v\n", err)
+		}
+	}
 
 	fmt.Println("→ untrust Caddy local CA (will sudo)")
 	if err := ca.Uninstall(); err != nil {

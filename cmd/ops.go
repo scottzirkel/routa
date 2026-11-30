@@ -19,6 +19,7 @@ import (
 
 	"github.com/scottzirkel/routa/internal/caddyconf"
 	"github.com/scottzirkel/routa/internal/cutover"
+	"github.com/scottzirkel/routa/internal/macsys"
 	"github.com/scottzirkel/routa/internal/paths"
 	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
@@ -826,7 +827,7 @@ func renderDoctorText(cmd *cobra.Command, report doctorReport) error {
 		fmt.Fprintf(out, "     %s\n", report.DNS.Detail)
 	}
 
-	fmt.Fprintln(out, "\nCutover")
+	fmt.Fprintln(out, "\n"+setupHeading())
 	fmt.Fprintf(out, "  %s\n", report.Cutover.Label)
 
 	if len(report.SiteProbes) > 0 {
@@ -937,11 +938,11 @@ func upDown(ok bool) string {
 	return "down"
 }
 
-// caddyHTTPSLabel describes where Caddy serves HTTPS. On a Mac after cutover,
-// pf forwards 443 to Caddy on 8443, so both answer and that is expected.
+// caddyHTTPSLabel describes where Caddy serves HTTPS. On a Mac, routa's
+// relay passes 443 to Caddy on 8443, so both answer and that is expected.
 func caddyHTTPSLabel(std, alt, caddyActive bool) string {
-	if runtime.GOOS == "darwin" && std && alt && caddyActive && cutover.MacPortForwardApplied() {
-		return "127.0.0.1:443 → 127.0.0.1:8443  (standard HTTPS, forwarded by pf)"
+	if runtime.GOOS == "darwin" && std && alt && caddyActive && macsys.ForwardInstalled() {
+		return "127.0.0.1:443 → 127.0.0.1:8443  (standard HTTPS, relayed to Caddy)"
 	}
 	return caddyAddrLabel(std, alt, caddyActive)
 }
@@ -971,6 +972,9 @@ func caddyAddrLabel(std, alt bool, caddyActive bool) string {
 }
 
 func phaseLabel(p cutover.Phase) string {
+	if runtime.GOOS == "darwin" {
+		return macPhaseLabel(p)
+	}
 	switch p {
 	case cutover.PhaseOne:
 		return "Installed — routa on alternate ports (run `routa cutover` to swap)"
@@ -978,6 +982,27 @@ func phaseLabel(p cutover.Phase) string {
 		return "Cut over — routa owns standard ports + DNS routing"
 	}
 	return "Partial — system in mixed state; re-run `routa cutover` or `--rollback` to converge"
+}
+
+// macPhaseLabel describes a Mac's setup. There is no separate cutover
+// there: routa install does it all.
+func macPhaseLabel(p cutover.Phase) string {
+	switch p {
+	case cutover.PhaseOne:
+		return "Not set up — run `routa install` to send *.test and ports 80 and 443 to routa"
+	case cutover.PhaseTwo:
+		return "Set up — *.test and ports 80 and 443 go to routa"
+	}
+	return "Incomplete — run `routa install` again"
+}
+
+// setupHeading names doctor's section on cutover, which is part of install
+// on a Mac.
+func setupHeading() string {
+	if runtime.GOOS == "darwin" {
+		return "Setup"
+	}
+	return "Cutover"
 }
 
 func cutoverPhaseName(p cutover.Phase) string {

@@ -5,7 +5,13 @@ priority, not commitment.
 
 ## Pending release
 
-- None.
+- **One-step macOS setup** — `routa install` does the whole Mac setup with
+  one password prompt: HTTPS trust, `/etc/resolver/test`, and a root launch
+  daemon, `dev.routa.forward`, that relays 127.0.0.1:80 and :443 to Caddy and
+  then runs as `nobody`. It replaces v1.17.0's pf forward, which did nothing
+  on a Mac where another tool had turned pf on (pf then skips loopback).
+  There is no Mac cutover; `routa uninstall` undoes it all. README steps for
+  people coming from Laravel Sail.
 
 ## Released
 

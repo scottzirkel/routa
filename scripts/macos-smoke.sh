@@ -2,11 +2,11 @@
 set -euo pipefail
 
 # Smoke-test routa on a Mac from install to uninstall: launch agents, DNS,
-# HTTPS trust, a static site, a PHP site with Xdebug, Redis, cutover onto
-# ports 80/443 and back, and uninstall.
+# HTTPS trust, *.test on ports 80 and 443 with no extra step, a static site,
+# a PHP site with Xdebug, Redis, and uninstall.
 #
-# Meant for a throwaway CI runner, not your own Mac: it trusts a CA, and
-# with sudo writes /etc/resolver/test and a pf port forward.
+# Meant for a throwaway CI runner, not your own Mac: it trusts a CA, writes
+# /etc/resolver/test, and installs a root launch daemon.
 #
 # Usage: scripts/macos-smoke.sh [path-to-routa]   (default: ./routa)
 # Needs: caddy and redis from Homebrew; passwordless sudo.
@@ -25,7 +25,8 @@ report() {
 	"$routa" doctor || true
 	agents || true
 	ls -la ~/Library/LaunchAgents 2>/dev/null | grep dev.routa || true
-	sudo pfctl -a com.apple/routa -s nat 2>&1 || true
+	sudo launchctl print system/dev.routa.forward 2>&1 | head -n 30 || true
+	sudo tail -n 40 /Library/Logs/dev.routa.forward.log 2>&1 || true
 	for f in ~/.local/state/routa/log/*.log; do
 		printf '\n--- %s\n' "$f"
 		tail -n 40 "$f" || true
@@ -70,49 +71,68 @@ with_deadline() {
 # agents lists routa's loaded launch agents.
 agents() { launchctl list | awk '$3 ~ /^dev\.routa\./ { print $3 }'; }
 
-# sudo_block runs the root block a `routa cutover` command prints between its
-# divider lines.
-sudo_block() {
-	local out block
-	out="$("$@")"
-	echo "$out"
-	block="$(awk '/^─+$/ { inside = !inside; next } inside' <<< "$out")"
-	if [[ -z "$block" ]]; then
-		echo "no root block in the output of: $*" >&2
-		return 1
-	fi
-	sudo bash -c "$block"
-}
+# relay_user prints the user routa's port relay runs as.
+relay_user() { ps -axo user=,command= | awk '$2 == "/Library/PrivilegedHelperTools/dev.routa.forward" { print $1 }'; }
+
+step "leftovers from routa v1.17.0's pf forward"
+# install must clear these.
+sudo mkdir -p /etc/pf.anchors
+sudo touch /etc/pf.anchors/dev.routa /Library/LaunchDaemons/dev.routa.pf.plist
 
 step "install"
 "$routa" install
 agents | grep -qx dev.routa.caddy
 agents | grep -qx dev.routa.dns
+for f in /etc/pf.anchors/dev.routa /Library/LaunchDaemons/dev.routa.pf.plist; do
+	[[ ! -e "$f" ]] || { echo "install left $f from v1.17.0" >&2; false; }
+done
 
-step "DNS on port 1053"
+step "port relay runs without root"
+user="$(relay_user)"
+[[ "$user" == "nobody" ]] || { echo "port relay runs as '$user', want nobody" >&2; false; }
+
+step "DNS on port 1053 and through the system resolver"
 answer="$(dig +short @127.0.0.1 -p 1053 smoke.test)"
 [[ "$answer" == "127.0.0.1" ]] || { echo "routa DNS answered '$answer' for smoke.test" >&2; false; }
+grep -q 'port 1053' /etc/resolver/test
 
 step "CA is trusted in the System keychain"
 security verify-cert -c "$root"
 
-step "cutover waits for a site"
-if out="$("$routa" cutover --plan 2>&1)"; then
-	echo "cutover went ahead with no sites: $out" >&2
-	false
-fi
-echo "$out"
-grep -q 'routa link' <<< "$out"
-if grep -q 'partial state' <<< "$out"; then
-	echo "cutover called a fresh install partial" >&2
-	false
-fi
+step "port 80 reaches Caddy before any site exists"
+location="$(curl -fsS -o /dev/null -w '%{redirect_url}' -H 'Host: fresh.test' http://127.0.0.1/)"
+[[ "$location" == "https://fresh.test/" ]] || { echo "http://127.0.0.1/ redirected to '$location'" >&2; false; }
 
-step "static site on :8443"
+step "cutover is not needed"
+out="$("$routa" cutover)"
+echo "$out"
+grep -q 'Nothing to do' <<< "$out"
+
+step "static site on https://smoke.test/"
 mkdir -p "$work/static"
 echo "routa static ok" > "$work/static/index.html"
 (cd "$work/static" && "$routa" link smoke)
+# No --resolve or port: the system resolver sends *.test to routa through
+# /etc/resolver/test, and the relay passes port 443 to Caddy on 8443.
+expect_page "routa static ok" https://smoke.test/
+# The same over IPv6 loopback, which routa's DNS also answers.
+expect_page "routa static ok" --resolve 'smoke.test:443:[::1]' https://smoke.test/
+# Caddy's own port still answers.
 expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
+# Plain HTTP on port 80 redirects to HTTPS without a port.
+location="$(curl -fsS -o /dev/null -w '%{redirect_url}' http://smoke.test/)"
+[[ "$location" == "https://smoke.test/" ]] || { echo "http://smoke.test/ redirected to '$location'" >&2; false; }
+
+step "doctor calls it set up"
+"$routa" doctor > "$work/doctor.txt" || true
+cat "$work/doctor.txt"
+grep -q 'Set up — ' "$work/doctor.txt"
+
+step "install again, as after brew upgrade"
+# Replaces the running relay's binary and reloads it; sites keep working.
+"$routa" install
+[[ "$(relay_user)" == "nobody" ]] || { echo "port relay is not running as nobody after a second install" >&2; false; }
+expect_page "routa static ok" https://smoke.test/
 
 step "Redis"
 "$routa" redis start
@@ -123,28 +143,6 @@ done
 redis-cli -p 6379 ping | grep -q PONG
 "$routa" redis stop
 
-step "cutover onto ports 80 and 443"
-sudo_block "$routa" cutover --plan
-finish="$("$routa" cutover)"
-echo "$finish"
-if grep -q 'partial state' <<< "$finish"; then
-	echo "finishing cutover after the root block warned of a partial state" >&2
-	false
-fi
-grep -q 'port 1053' /etc/resolver/test
-# No --resolve or port: the system resolver sends *.test to routa through
-# /etc/resolver/test, and pf forwards port 443 to Caddy on 8443.
-expect_page "routa static ok" https://smoke.test/
-# Plain HTTP on port 80 redirects to HTTPS without a port.
-location="$(curl -fsS -o /dev/null -w '%{redirect_url}' http://smoke.test/)"
-[[ "$location" == "https://smoke.test/" ]] || { echo "http://smoke.test/ redirected to '$location'" >&2; false; }
-
-step "rollback"
-sudo_block "$routa" cutover --rollback
-"$routa" cutover --rollback
-[[ ! -e /etc/resolver/test ]] || { echo "/etc/resolver/test is still there after rollback" >&2; false; }
-expect_page "routa static ok" --resolve smoke.test:8443:127.0.0.1 https://smoke.test:8443/
-
 if [[ -n "$php_version" ]]; then
 	step "PHP $php_version site"
 	"$routa" php install "$php_version"
@@ -152,7 +150,7 @@ if [[ -n "$php_version" ]]; then
 	echo '<?php echo "routa php " . PHP_VERSION;' > "$work/phpsite/index.php"
 	(cd "$work/phpsite" && "$routa" link phpsmoke)
 	"$routa" isolate phpsmoke "$php_version"
-	expect_page "routa php $php_version" --resolve phpsmoke.test:8443:127.0.0.1 https://phpsmoke.test:8443/
+	expect_page "routa php $php_version" https://phpsmoke.test/
 
 	step "Xdebug loads"
 	"$routa" php xdebug on "$php_version"
@@ -170,6 +168,13 @@ with_deadline 90 "$routa" uninstall || status=$?
 left="$(agents)"
 if [[ -n "$left" ]]; then
 	echo "launch agents left after uninstall: $left" >&2
+	false
+fi
+for f in /etc/resolver/test /Library/LaunchDaemons/dev.routa.forward.plist /Library/PrivilegedHelperTools/dev.routa.forward; do
+	[[ ! -e "$f" ]] || { echo "uninstall left $f" >&2; false; }
+done
+if sudo launchctl print system/dev.routa.forward >/dev/null 2>&1; then
+	echo "the port relay is still loaded after uninstall" >&2
 	false
 fi
 if ((status == 124)); then

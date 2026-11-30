@@ -80,9 +80,6 @@ type Check struct {
 }
 
 func Preflight() []Check {
-	if runtime.GOOS == "darwin" {
-		return macPreflight()
-	}
 	checks := []Check{
 		unitActive("routa-dns.service", "user"),
 		unitActive("routa-caddy.service", "user"),
@@ -214,35 +211,16 @@ rm -f /etc/sysctl.d/50-routa.conf
 sysctl --system >/dev/null
 `
 
-// SudoBlock is the shell block the user runs as root to cut over.
-func SudoBlock() string {
-	if runtime.GOOS == "darwin" {
-		return macSudoBlock
-	}
-	return sudoBlock
-}
-
-// SudoRollbackBlock is the shell block that undoes SudoBlock.
-func SudoRollbackBlock() string {
-	if runtime.GOOS == "darwin" {
-		return macSudoRollbackBlock
-	}
-	return sudoRollbackBlock
-}
+func SudoBlock() string         { return sudoBlock }
+func SudoRollbackBlock() string { return sudoRollbackBlock }
 
 // SystemSideApplied reports whether the root-side changes are all in place.
 func SystemSideApplied() bool {
-	if runtime.GOOS == "darwin" {
-		return MacResolverApplied() && MacPortForwardApplied()
-	}
 	return allApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
 }
 
 // SystemSideStillApplied reports whether any root-side change is left.
 func SystemSideStillApplied() bool {
-	if runtime.GOOS == "darwin" {
-		return MacResolverApplied() || fileExists(MacResolverBackup) || fileExists(MacPFRules) || fileExists(MacPFDaemon)
-	}
 	return anyApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
 }
 
@@ -269,9 +247,6 @@ func SwapToPhaseTwo() error {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-	if runtime.GOOS == "darwin" {
-		return fmt.Errorf("routa-caddy is not reachable on :443 within 10s — check `routa doctor`, and that the port forward is loaded: `sudo pfctl -a %s -s nat`", macPFAnchor)
 	}
 	return fmt.Errorf("routa-caddy didn't bind :443 within 10s — check `systemctl --user status routa-caddy`")
 }

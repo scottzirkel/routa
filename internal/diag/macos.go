@@ -3,15 +3,21 @@ package diag
 import (
 	"os/exec"
 
-	"github.com/scottzirkel/routa/internal/cutover"
+	"github.com/scottzirkel/routa/internal/macsys"
 )
 
 // runMac is the macOS set of checks: there is no resolv.conf to swap and no
 // systemd, so it looks at the .test resolver file, ports 80 and 443, launchd,
 // and Caddy from Homebrew.
 func runMac() []Check {
+	installed := macsys.ForwardInstalled()
+	var portsErr error
+	if installed {
+		portsErr = macsys.CheckPorts(0)
+	}
 	return []Check{
-		checkMacResolver(cutover.MacResolverOwner()),
+		checkMacResolver(macsys.ResolverOwner()),
+		checkMacPorts(installed, portsErr),
 		checkMacOtherStack(),
 		checkLaunchd(),
 		checkRequiredBinary("caddy", "Required as the reverse proxy. Install it with Homebrew: brew install caddy"),
@@ -19,7 +25,7 @@ func runMac() []Check {
 }
 
 func checkMacResolver(owner string) Check {
-	c := Check{Name: cutover.MacResolverFile}
+	c := Check{Name: macsys.ResolverFile}
 	switch owner {
 	case "routa":
 		c.Status = OK
@@ -27,11 +33,30 @@ func checkMacResolver(owner string) Check {
 	case "other":
 		c.Status = Warn
 		c.Detail = "written by another tool"
-		c.Hint = "Another local dev tool (Valet or Herd) answers *.test. `routa install` uses alt ports; `routa cutover` sets this file aside and rollback puts it back."
+		c.Hint = "Another local dev tool (Valet or Herd) answers *.test. Run `routa install` to send *.test to routa; `routa uninstall` puts the other file back."
+	default:
+		c.Status = Warn
+		c.Detail = "not present"
+		c.Hint = "Run `routa install` to send *.test to routa."
+	}
+	return c
+}
+
+// checkMacPorts reports whether ports 80 and 443 reach routa's Caddy.
+func checkMacPorts(installed bool, err error) Check {
+	c := Check{Name: "ports 80 and 443"}
+	switch {
+	case !installed:
+		c.Status = Warn
+		c.Detail = "not set up"
+		c.Hint = "Run `routa install` to send ports 80 and 443 to routa."
+	case err != nil:
+		c.Status = Fail
+		c.Detail = err.Error()
+		c.Hint = macsys.PortAdvice(err)
 	default:
 		c.Status = OK
-		c.Detail = "not present"
-		c.Hint = "`routa cutover` writes it to send *.test to routa's DNS."
+		c.Detail = "reach routa's Caddy"
 	}
 	return c
 }
@@ -44,7 +69,7 @@ func checkMacOtherStack() Check {
 		if _, err := exec.LookPath(name); err == nil {
 			c.Status = Warn
 			c.Detail = name + " installed"
-			c.Hint = "OK during install — routa uses alt ports. Stop it (valet stop, or quit Herd) before `routa cutover`."
+			c.Hint = "While it runs it holds ports 80 and 443. Stop it (valet stop, or quit Herd) and routa takes them over."
 			return c
 		}
 	}

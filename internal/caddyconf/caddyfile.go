@@ -38,7 +38,7 @@ const rootTmpl = `{{if .Forwarded}}` + forwardedMarker + `
 import {{.SitesDir}}/*.caddy
 {{- if .Forwarded}}
 
-# Send plain HTTP to HTTPS on the standard port, which pf forwards to Caddy.
+# Send plain HTTP to HTTPS on the standard port, which routa relays to Caddy.
 http:// {
 	bind 127.0.0.1
 	redir https://{host}{uri} permanent
@@ -47,8 +47,9 @@ http:// {
 `
 
 // forwardedMarker opens a Caddyfile whose standard ports reach Caddy through
-// a forward, so routa can tell it is the cutover config.
-const forwardedMarker = "# routa: ports 80 and 443 are forwarded here by pf"
+// a forward, so routa can tell it is the cutover config. routa v1.17.0 added
+// " by pf" to it, which IsPhaseTwo still accepts.
+const forwardedMarker = "# routa: ports 80 and 443 are forwarded here"
 
 type RootConfig struct {
 	HTTPPort             int
@@ -56,7 +57,8 @@ type RootConfig struct {
 	AdminPort            int
 	IntermediateLifetime string
 	// Forwarded means ports 80 and 443 reach Caddy's own ports through a
-	// forward (macOS's pf), so HTTP redirects to HTTPS without a port.
+	// forward (routa's relay on macOS), so HTTP redirects to HTTPS without a
+	// port.
 	Forwarded bool
 }
 
@@ -67,7 +69,7 @@ func PhaseOne() RootConfig {
 
 // PhaseTwo is the post-cutover config: standard ports. On macOS a user
 // cannot bind ports 80 and 443 on 127.0.0.1, so Caddy keeps the alternate
-// ports and pf forwards the standard ones to it.
+// ports and routa relays the standard ones to it.
 func PhaseTwo() RootConfig {
 	if runtime.GOOS == "darwin" {
 		cfg := PhaseOne()
@@ -77,11 +79,14 @@ func PhaseTwo() RootConfig {
 	return RootConfig{HTTPPort: 80, HTTPSPort: 443, AdminPort: 2019, IntermediateLifetime: "730d"}
 }
 
-var standardHTTPSPortRE = regexp.MustCompile(`(?m)^\s*https_port\s+443\s*$`)
+var (
+	standardHTTPSPortRE = regexp.MustCompile(`(?m)^\s*https_port\s+443\s*$`)
+	forwardedMarkerRE   = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(forwardedMarker) + `( by pf)?$`)
+)
 
 // IsPhaseTwo reports whether Caddyfile content is the post-cutover config.
 func IsPhaseTwo(content []byte) bool {
-	return standardHTTPSPortRE.Match(content) || regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(forwardedMarker)+`$`).Match(content)
+	return standardHTTPSPortRE.Match(content) || forwardedMarkerRE.Match(content)
 }
 
 // Path returns the Caddyfile path used by the systemd unit.

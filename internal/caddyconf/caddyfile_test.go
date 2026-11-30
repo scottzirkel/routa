@@ -62,6 +62,11 @@ func TestForwardedConfigRedirectsToHTTPSWithoutAPort(t *testing.T) {
 	if !IsPhaseTwo(data) {
 		t.Fatal("a forwarded Caddyfile should count as the cutover config")
 	}
+	// routa v1.17.0 wrote the marker with " by pf"; that config still counts.
+	old := strings.Replace(got, forwardedMarker, forwardedMarker+" by pf", 1)
+	if !IsPhaseTwo([]byte(old)) {
+		t.Fatal("a v1.17.0 forwarded Caddyfile should count as the cutover config")
+	}
 }
 
 func TestIsPhaseTwo(t *testing.T) {
