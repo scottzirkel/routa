@@ -5,6 +5,7 @@ import (
 
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -25,6 +26,9 @@ type Check struct {
 }
 
 func Run() []Check {
+	if runtime.GOOS == "darwin" {
+		return runMac()
+	}
 	return []Check{
 		checkResolvConf(),
 		checkLegacyLocalDevStack(),

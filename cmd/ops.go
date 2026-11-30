@@ -585,7 +585,7 @@ func optionalServiceDoctorDetail(unit string, active bool, status string) string
 		details = append(details, databaseRuntimeDoctorDetails(spec)...)
 	}
 	if strings.TrimSpace(status) == "failed" {
-		details = append(details, "inspect logs with `journalctl --user -u "+unit+" -n 100 --no-pager`")
+		details = append(details, "inspect logs with `"+serviceLogCommand(unit)+"`")
 	}
 	if spec.Binary != "" {
 		if detail := optionalServiceBinaryDetail(spec); detail != "" {
@@ -669,6 +669,23 @@ func databaseRepairCommand(spec optionalServiceDoctorSpec) string {
 	return cmd
 }
 
+// serviceLogCommand is the command that shows unit's recent log: the journal
+// on Linux, the log file on macOS.
+func serviceLogCommand(unit string) string {
+	if runtime.GOOS == "darwin" {
+		return strings.Join(supervisor.LogsCmd([]string{unit}, 100, false).Args, " ")
+	}
+	return "journalctl --user -u " + unit + " -n 100 --no-pager"
+}
+
+// serviceManagerName names the program that keeps routa's services running.
+func serviceManagerName() string {
+	if runtime.GOOS == "darwin" {
+		return "launchd"
+	}
+	return "systemd"
+}
+
 // serviceRestartLoopDetail flags a unit systemd has restarted repeatedly, the
 // symptom of a server that fails the same way on every start. The count resets
 // when the unit is started by hand, so it describes the current run.
@@ -678,9 +695,9 @@ func serviceRestartLoopDetail(unit string, active bool, restartCount func(unit s
 		return ""
 	}
 	if active {
-		return fmt.Sprintf("systemd has restarted this unit %d times since it was last started by hand", restarts)
+		return fmt.Sprintf("%s has restarted this unit %d times since it was last started by hand", serviceManagerName(), restarts)
 	}
-	return fmt.Sprintf("systemd has restarted this unit %d times; it is failing on every start", restarts)
+	return fmt.Sprintf("%s has restarted this unit %d times; it is failing on every start", serviceManagerName(), restarts)
 }
 
 // unitRestarts is how many times the service manager restarted unit since

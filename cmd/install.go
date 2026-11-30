@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -48,7 +49,7 @@ func runInstall(_ *cobra.Command, _ []string) error {
 		{"check dependencies", checkInstallDependencies},
 		{"create directories", ensureDirs},
 		{"render Caddyfile", func() error { return caddyconf.Write(caddyconf.PhaseOne()) }},
-		{"write systemd user units", func() error { return stack.Write(phaseOneDNSPort) }},
+		{unitsStepName(), func() error { return stack.Write(phaseOneDNSPort) }},
 		{"enable routa-caddy", func() error { return supervisor.EnableNow(stack.CaddyUnit) }},
 		{"wait for Caddy admin API", waitForCaddyAdmin},
 		{"trust Caddy local CA (will sudo)", ca.Install},
@@ -63,7 +64,11 @@ func runInstall(_ *cobra.Command, _ []string) error {
 	fmt.Println()
 	fmt.Println("Done. Verify:")
 	fmt.Println("  dig @127.0.0.1 -p 1053 example.test")
-	fmt.Println("  systemctl --user status routa-dns routa-caddy")
+	if runtime.GOOS == "darwin" {
+		fmt.Println("  routa doctor")
+	} else {
+		fmt.Println("  systemctl --user status routa-dns routa-caddy")
+	}
 	fmt.Println()
 	fmt.Println("Note: system-wide *.test routing does not change until cutover. To test routa's DNS")
 	fmt.Println("specifically, query 127.0.0.1:1053 directly. Cutover swaps the system resolver.")
@@ -81,23 +86,44 @@ func waitForCaddyAdmin() error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	if runtime.GOOS == "darwin" {
+		return fmt.Errorf("Caddy admin API at 127.0.0.1:2019 didn't come up within 8s — check `routa logs`")
+	}
 	return fmt.Errorf("Caddy admin API at 127.0.0.1:2019 didn't come up within 8s — check `systemctl --user status routa-caddy`")
 }
 
+// unitsStepName names the step that writes routa's services for the
+// service manager in use.
+func unitsStepName() string {
+	if runtime.GOOS == "darwin" {
+		return "write launch agents"
+	}
+	return "write systemd user units"
+}
+
 func checkInstallDependencies() error {
-	missing := missingInstallDependencies(exec.LookPath)
+	missing := missingInstallDependencies(runtime.GOOS, exec.LookPath)
 	if len(missing) == 0 {
 		return nil
 	}
-	return installDependencyError(missing)
+	return installDependencyError(runtime.GOOS, missing)
 }
 
-func installDependencyError(missing []string) error {
+func installDependencyError(goos string, missing []string) error {
+	if goos == "darwin" {
+		return fmt.Errorf("missing required command(s): %s. Install it with Homebrew: brew install caddy", strings.Join(missing, ", "))
+	}
 	return fmt.Errorf("missing required command(s): %s. Install dependencies with your system package manager (Arch example: sudo pacman -S caddy p11-kit systemd)", strings.Join(missing, ", "))
 }
 
-func missingInstallDependencies(lookPath func(string) (string, error)) []string {
+// missingInstallDependencies lists the commands install needs that are not
+// on PATH. macOS has its own trust store and service manager, so it needs
+// only Caddy.
+func missingInstallDependencies(goos string, lookPath func(string) (string, error)) []string {
 	required := []string{"caddy", "trust", "systemctl"}
+	if goos == "darwin" {
+		required = []string{"caddy"}
+	}
 	var missing []string
 	for _, name := range required {
 		if _, err := lookPath(name); err != nil {

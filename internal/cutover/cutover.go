@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ const (
 )
 
 func Detect() Phase {
+	if runtime.GOOS == "darwin" {
+		return detectMac()
+	}
 	resolvOK := resolvIsSystemdStub()
 	perLink := perLinkDropinExists()
 	caddyOnStd := portBound("127.0.0.1:443") || portBound(":443")
@@ -75,6 +79,9 @@ type Check struct {
 }
 
 func Preflight() []Check {
+	if runtime.GOOS == "darwin" {
+		return macPreflight()
+	}
 	checks := []Check{
 		unitActive("routa-dns.service", "user"),
 		unitActive("routa-caddy.service", "user"),
@@ -201,8 +208,42 @@ rm -f /etc/sysctl.d/50-routa.conf
 sysctl --system >/dev/null
 `
 
-func SudoBlock() string         { return sudoBlock }
-func SudoRollbackBlock() string { return sudoRollbackBlock }
+// SudoBlock is the shell block the user runs as root to cut over.
+func SudoBlock() string {
+	if runtime.GOOS == "darwin" {
+		return macSudoBlock
+	}
+	return sudoBlock
+}
+
+// SudoRollbackBlock is the shell block that undoes SudoBlock.
+func SudoRollbackBlock() string {
+	if runtime.GOOS == "darwin" {
+		return macSudoRollbackBlock
+	}
+	return sudoRollbackBlock
+}
+
+// SystemSideApplied reports whether the root-side changes are all in place.
+func SystemSideApplied() bool {
+	if runtime.GOOS == "darwin" {
+		return MacResolverApplied()
+	}
+	return allApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
+}
+
+// SystemSideStillApplied reports whether any root-side change is left.
+func SystemSideStillApplied() bool {
+	if runtime.GOOS == "darwin" {
+		return MacResolverApplied() || fileExists(MacResolverBackup)
+	}
+	return anyApplied(resolvIsSystemdStub(), perLinkDropinExists(), fileExists("/etc/sysctl.d/50-routa.conf"))
+}
+
+// allApplied is true when every root-side change is in place, so cutover can
+// finish. anyApplied is true while any is left, so rollback still needs root.
+func allApplied(resolv, perLink, sysctl bool) bool { return resolv && perLink && sysctl }
+func anyApplied(resolv, perLink, sysctl bool) bool { return resolv || perLink || sysctl }
 
 // SwapToPhaseTwo restarts routa-caddy on standard ports.
 func SwapToPhaseTwo() error {
@@ -222,6 +263,9 @@ func SwapToPhaseTwo() error {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+	if runtime.GOOS == "darwin" {
+		return fmt.Errorf("routa-caddy didn't bind :443 within 10s — check `routa logs` and `routa doctor`")
 	}
 	return fmt.Errorf("routa-caddy didn't bind :443 within 10s — check `systemctl --user status routa-caddy`")
 }

@@ -1,5 +1,6 @@
 // Package ca installs Caddy's auto-generated root CA into the system trust
-// store via p11-kit's `trust anchor`.
+// store: via p11-kit's `trust anchor` on Linux, and the System keychain on
+// macOS.
 //
 // We deliberately don't use `caddy trust` here — its embedded sudo invocation
 // was unreliable in our environment (silent exit 1, no prompt visible).
@@ -12,12 +13,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 )
 
 func Install() error {
 	src, err := rootPath()
 	if err != nil {
 		return err
+	}
+	if runtime.GOOS == "darwin" {
+		return installMac(src)
 	}
 	if err := preAuth("install the local root CA into /etc/ca-certificates/"); err != nil {
 		return err
@@ -33,6 +38,9 @@ func Uninstall() error {
 	if err != nil {
 		return err
 	}
+	if runtime.GOOS == "darwin" {
+		return uninstallMac(src)
+	}
 	if err := preAuth("remove the local root CA from /etc/ca-certificates/"); err != nil {
 		return err
 	}
@@ -46,6 +54,13 @@ func rootPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
+	}
+	if runtime.GOOS == "darwin" {
+		p := macRootPath(home)
+		if _, err := os.Stat(p); err != nil {
+			return "", fmt.Errorf("Caddy root not found at %s — start routa-caddy with `routa install` or `routa restart caddy`, then check `routa logs` if it still does not exist: %w", p, err)
+		}
+		return p, nil
 	}
 	p := filepath.Join(home, ".local/share/caddy/pki/authorities/local/root.crt")
 	if _, err := os.Stat(p); err != nil {

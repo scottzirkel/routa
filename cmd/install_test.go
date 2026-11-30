@@ -7,7 +7,7 @@ import (
 )
 
 func TestMissingInstallDependenciesReportsAbsentCommands(t *testing.T) {
-	missing := missingInstallDependencies(func(name string) (string, error) {
+	missing := missingInstallDependencies("linux", func(name string) (string, error) {
 		if name == "trust" {
 			return "", errors.New("not found")
 		}
@@ -20,14 +20,14 @@ func TestMissingInstallDependenciesReportsAbsentCommands(t *testing.T) {
 }
 
 func TestInstallDependencyErrorIncludesPackages(t *testing.T) {
-	missing := missingInstallDependencies(func(string) (string, error) {
+	missing := missingInstallDependencies("linux", func(string) (string, error) {
 		return "", errors.New("not found")
 	})
 	if strings.Join(missing, ", ") != "caddy, trust, systemctl" {
 		t.Fatalf("missing dependencies = %#v", missing)
 	}
 
-	err := installDependencyError(missing)
+	err := installDependencyError("linux", missing)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -38,5 +38,17 @@ func TestInstallDependencyErrorIncludesPackages(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error missing %q: %v", want, err)
 		}
+	}
+}
+
+func TestMacInstallNeedsOnlyCaddyFromHomebrew(t *testing.T) {
+	missing := missingInstallDependencies("darwin", func(string) (string, error) {
+		return "", errors.New("not found")
+	})
+	if strings.Join(missing, ", ") != "caddy" {
+		t.Fatalf("missing dependencies = %#v, want caddy", missing)
+	}
+	if err := installDependencyError("darwin", missing); !strings.Contains(err.Error(), "brew install caddy") {
+		t.Fatalf("error should name the Homebrew install: %v", err)
 	}
 }

@@ -3,17 +3,11 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/scottzirkel/routa/internal/cutover"
 )
-
-func perLinkDropinExists() bool {
-	matches, _ := filepath.Glob("/etc/systemd/network/*.network.d/routa.conf")
-	return len(matches) > 0
-}
 
 var (
 	cutoverPlanOnly bool
@@ -74,10 +68,7 @@ func runCutover(_ *cobra.Command, _ []string) error {
 	}
 
 	// Detect what's already done so we know whether the user still needs the sudo block.
-	resolvDone := resolvIsSystemdStub()
-	perLinkDone := perLinkDropinExists()
-	sysctlDone := fileExists("/etc/sysctl.d/50-routa.conf")
-	sudoDone := cutoverSystemSideApplied(resolvDone, perLinkDone, sysctlDone)
+	sudoDone := cutover.SystemSideApplied()
 
 	fmt.Println()
 	if !sudoDone {
@@ -112,10 +103,7 @@ func runCutover(_ *cobra.Command, _ []string) error {
 }
 
 func runRollback() error {
-	resolvSystemd := resolvIsSystemdStub()
-	perLink := perLinkDropinExists()
-	sysctl := fileExists("/etc/sysctl.d/50-routa.conf")
-	systemSideStillApplied := rollbackSystemSideStillApplied(resolvSystemd, perLink, sysctl)
+	systemSideStillApplied := cutover.SystemSideStillApplied()
 
 	if systemSideStillApplied {
 		fmt.Println("Step 1 — run this as root to revert the system changes:")
@@ -135,33 +123,6 @@ func runRollback() error {
 	return nil
 }
 
-func cutoverSystemSideApplied(resolvDone, perLinkDone, sysctlDone bool) bool {
-	return resolvDone && perLinkDone && sysctlDone
-}
-
-func rollbackSystemSideStillApplied(resolvSystemd, perLink, sysctl bool) bool {
-	return resolvSystemd || perLink || sysctl
-}
-
-func resolvIsSystemdStub() bool {
-	t, err := os.Readlink("/etc/resolv.conf")
-	if err != nil {
-		return false
-	}
-	return contains(t, "systemd/resolve")
-}
-
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
-
-func contains(haystack, needle string) bool {
-	return len(haystack) >= len(needle) && (func() bool {
-		for i := 0; i+len(needle) <= len(haystack); i++ {
-			if haystack[i:i+len(needle)] == needle {
-				return true
-			}
-		}
-		return false
-	})()
-}
 
 const divider = "─────────────────────────────────────────────────────────────"

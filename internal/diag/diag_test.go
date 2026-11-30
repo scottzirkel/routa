@@ -20,3 +20,20 @@ func TestOptionalBinaryAbsenceIsNonBlocking(t *testing.T) {
 		t.Fatalf("status = %q, want %q", check.Status, Absent)
 	}
 }
+
+func TestMacResolverCheckByOwner(t *testing.T) {
+	for _, tt := range []struct {
+		owner  string
+		status Status
+		detail string
+	}{
+		{"routa", OK, "sends *.test to routa's DNS"},
+		{"other", Warn, "written by another tool"},
+		{"", OK, "not present"},
+	} {
+		c := checkMacResolver(tt.owner)
+		if c.Status != tt.status || c.Detail != tt.detail {
+			t.Fatalf("checkMacResolver(%q) = %s %q, want %s %q", tt.owner, c.Status, c.Detail, tt.status, tt.detail)
+		}
+	}
+}
