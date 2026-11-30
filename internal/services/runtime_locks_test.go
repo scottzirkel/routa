@@ -187,13 +187,13 @@ func TestDatabaseUnitsGuardAgainstStaleLocksAndRestartLoops(t *testing.T) {
 	}
 }
 
-func TestDatabaseRepairExecOmittedWithoutAbsoluteRoutaPath(t *testing.T) {
+func TestDatabaseRepairCommandsOmittedWithoutAbsoluteRoutaPath(t *testing.T) {
 	routaExecutable = func() (string, error) { return "", os.ErrNotExist }
 	t.Cleanup(func() { routaExecutable = os.Executable })
 	t.Setenv("PATH", t.TempDir())
 
-	if got := databaseRepairExec("mysql", "8.0", ""); got != "" {
-		t.Fatalf("repair exec = %q, want empty when routa cannot be located", got)
+	if got := databaseRepairCommands("mysql", "8.0", ""); got != nil {
+		t.Fatalf("repair commands = %q, want none when routa cannot be located", got)
 	}
 }
 

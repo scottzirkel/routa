@@ -109,7 +109,7 @@ func restartUnits(args []string) ([]string, error) {
 }
 
 func phpUnitName(spec string) string {
-	return fmt.Sprintf("routa-php@%s.service", spec)
+	return php.FPMUnit(spec)
 }
 
 func normalizeUnit(s string) string {
@@ -1010,7 +1010,7 @@ func runningPHPUnits() []string {
 			continue
 		}
 		spec := match[1]
-		out = append(out, "routa-php@"+spec+".service")
+		out = append(out, php.FPMUnit(spec))
 	}
 	return out
 }

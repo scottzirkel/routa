@@ -21,37 +21,9 @@ const (
 	minIOEnvFileMode        = 0o600
 )
 
-const minIOUnitTmpl = `[Unit]
-Description=routa MinIO {{.Version}}
-After=network.target
-
-[Service]
-Type=simple
-EnvironmentFile={{.ConfigPath}}
-ExecStart={{.Binary}} server --address {{.Addr}} --console-address {{.ConsoleAddr}} {{.DataDir}}
-StandardOutput=append:{{.LogPath}}
-StandardError=append:{{.LogPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
 const minIOConfigTmpl = `MINIO_ROOT_USER={{.RootUser}}
 MINIO_ROOT_PASSWORD={{.RootPassword}}
 `
-
-type minIOUnitData struct {
-	Version     string
-	Binary      string
-	ConfigPath  string
-	Addr        string
-	ConsoleAddr string
-	DataDir     string
-	LogPath     string
-}
 
 type minIOConfigData struct {
 	RootUser     string
@@ -89,27 +61,30 @@ func RenderMinIOUnit(version, binary string) (string, error) {
 }
 
 func RenderMinIOUnitWithPorts(version, binary, port, consolePort string) (string, error) {
+	return renderSpec(MinIOUnitSpecWithPorts(version, binary, port, consolePort))
+}
+
+func MinIOUnitSpecWithPorts(version, binary, port, consolePort string) (supervisor.Spec, error) {
 	if err := ValidateMinIOVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateTCPPort("MinIO", port); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateTCPPort("MinIO console", consolePort); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("minio binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("minio binary path cannot be empty")
 	}
-	return render("minio-unit", minIOUnitTmpl, minIOUnitData{
-		Version:     version,
-		Binary:      binary,
-		ConfigPath:  MinIOConfigPath(version),
-		Addr:        "127.0.0.1:" + port,
-		ConsoleAddr: "127.0.0.1:" + consolePort,
-		DataDir:     MinIODataDir(version),
-		LogPath:     MinIOLogPath(version),
-	})
+	return supervisor.Spec{
+		Name:           MinIOUnitName(version),
+		Description:    "routa MinIO " + version,
+		EnvFile:        MinIOConfigPath(version),
+		Exec:           []string{binary, "server", "--address", "127.0.0.1:" + port, "--console-address", "127.0.0.1:" + consolePort, MinIODataDir(version)},
+		LogFile:        MinIOLogPath(version),
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func RenderMinIOConfig() (string, error) {
@@ -137,7 +112,6 @@ func WriteMinIOFilesWithPorts(version, binary, port, consolePort string) error {
 		MinIODataDir(version),
 		filepath.Dir(MinIOConfigPath(version)),
 		paths.LogDir(),
-		paths.SystemdUserDir(),
 	} {
 		if err := ensureDir(dir); err != nil {
 			return err
@@ -150,11 +124,11 @@ func WriteMinIOFilesWithPorts(version, binary, port, consolePort string) error {
 	if err := os.WriteFile(MinIOConfigPath(version), []byte(config), minIOEnvFileMode); err != nil {
 		return err
 	}
-	unit, err := RenderMinIOUnitWithPorts(version, binary, port, consolePort)
+	spec, err := MinIOUnitSpecWithPorts(version, binary, port, consolePort)
 	if err != nil {
 		return err
 	}
-	return writeUserUnit(MinIOUnitName(version), unit)
+	return supervisor.Write(spec)
 }
 
 func EnsureMinIO(version string) error {

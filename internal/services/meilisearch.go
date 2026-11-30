@@ -16,31 +16,6 @@ const (
 	MeilisearchDefaultPort = "7700"
 )
 
-const meilisearchUnitTmpl = `[Unit]
-Description=routa Meilisearch {{.Version}}
-After=network.target
-
-[Service]
-Type=simple
-ExecStart={{.Binary}} --env development --http-addr {{.Addr}} --db-path {{.DataDir}}
-StandardOutput=append:{{.LogPath}}
-StandardError=append:{{.LogPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
-type meilisearchUnitData struct {
-	Version string
-	Binary  string
-	Addr    string
-	DataDir string
-	LogPath string
-}
-
 type MeilisearchInstance struct {
 	Version string
 	Unit    string
@@ -68,22 +43,26 @@ func RenderMeilisearchUnit(version, binary string) (string, error) {
 }
 
 func RenderMeilisearchUnitWithPort(version, binary, port string) (string, error) {
+	return renderSpec(MeilisearchUnitSpecWithPort(version, binary, port))
+}
+
+func MeilisearchUnitSpecWithPort(version, binary, port string) (supervisor.Spec, error) {
 	if err := ValidateMeilisearchVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateTCPPort("Meilisearch", port); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("meilisearch binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("meilisearch binary path cannot be empty")
 	}
-	return render("meilisearch-unit", meilisearchUnitTmpl, meilisearchUnitData{
-		Version: version,
-		Binary:  binary,
-		Addr:    "127.0.0.1:" + port,
-		DataDir: MeilisearchDataDir(version),
-		LogPath: MeilisearchLogPath(version),
-	})
+	return supervisor.Spec{
+		Name:           MeilisearchUnitName(version),
+		Description:    "routa Meilisearch " + version,
+		Exec:           []string{binary, "--env", "development", "--http-addr", "127.0.0.1:" + port, "--db-path", MeilisearchDataDir(version)},
+		LogFile:        MeilisearchLogPath(version),
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func WriteMeilisearchFiles(version, binary string) error {
@@ -100,17 +79,16 @@ func WriteMeilisearchFilesWithPort(version, binary, port string) error {
 	for _, dir := range []string{
 		MeilisearchDataDir(version),
 		paths.LogDir(),
-		paths.SystemdUserDir(),
 	} {
 		if err := ensureDir(dir); err != nil {
 			return err
 		}
 	}
-	content, err := RenderMeilisearchUnitWithPort(version, binary, port)
+	spec, err := MeilisearchUnitSpecWithPort(version, binary, port)
 	if err != nil {
 		return err
 	}
-	return writeUserUnit(MeilisearchUnitName(version), content)
+	return supervisor.Write(spec)
 }
 
 func EnsureMeilisearch(version string) error {

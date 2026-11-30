@@ -18,33 +18,6 @@ const (
 	TypesenseDefaultPort = "8108"
 )
 
-const typesenseUnitTmpl = `[Unit]
-Description=routa Typesense {{.Version}}
-After=network.target
-
-[Service]
-Type=simple
-ExecStart={{.Binary}} --data-dir {{.DataDir}} --api-key {{.APIKey}} --listen-address {{.Addr}} --api-port {{.Port}} --enable-cors
-StandardOutput=append:{{.LogPath}}
-StandardError=append:{{.LogPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
-type typesenseUnitData struct {
-	Version string
-	Binary  string
-	DataDir string
-	APIKey  string
-	Addr    string
-	Port    string
-	LogPath string
-}
-
 type TypesenseInstance struct {
 	Version string
 	Unit    string
@@ -72,24 +45,26 @@ func RenderTypesenseUnit(version, binary string) (string, error) {
 }
 
 func RenderTypesenseUnitWithPort(version, binary, port string) (string, error) {
+	return renderSpec(TypesenseUnitSpecWithPort(version, binary, port))
+}
+
+func TypesenseUnitSpecWithPort(version, binary, port string) (supervisor.Spec, error) {
 	if err := ValidateTypesenseVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateTCPPort("Typesense", port); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("typesense binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("typesense binary path cannot be empty")
 	}
-	return render("typesense-unit", typesenseUnitTmpl, typesenseUnitData{
-		Version: version,
-		Binary:  binary,
-		DataDir: TypesenseDataDir(version),
-		APIKey:  TypesenseAPIKey,
-		Addr:    TypesenseAddr,
-		Port:    port,
-		LogPath: TypesenseLogPath(version),
-	})
+	return supervisor.Spec{
+		Name:           TypesenseUnitName(version),
+		Description:    "routa Typesense " + version,
+		Exec:           []string{binary, "--data-dir", TypesenseDataDir(version), "--api-key", TypesenseAPIKey, "--listen-address", TypesenseAddr, "--api-port", port, "--enable-cors"},
+		LogFile:        TypesenseLogPath(version),
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func WriteTypesenseFiles(version, binary string) error {
@@ -106,17 +81,16 @@ func WriteTypesenseFilesWithPort(version, binary, port string) error {
 	for _, dir := range []string{
 		TypesenseDataDir(version),
 		paths.LogDir(),
-		paths.SystemdUserDir(),
 	} {
 		if err := ensureDir(dir); err != nil {
 			return err
 		}
 	}
-	content, err := RenderTypesenseUnitWithPort(version, binary, port)
+	spec, err := TypesenseUnitSpecWithPort(version, binary, port)
 	if err != nil {
 		return err
 	}
-	return writeUserUnit(TypesenseUnitName(version), content)
+	return supervisor.Write(spec)
 }
 
 func EnsureTypesense(version string) error {

@@ -11,7 +11,9 @@ import (
 
 	"github.com/scottzirkel/routa/internal/ca"
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/php"
 	"github.com/scottzirkel/routa/internal/services"
+	"github.com/scottzirkel/routa/internal/stack"
 	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
@@ -36,9 +38,9 @@ func runUninstall(_ *cobra.Command, _ []string) error {
 	for _, u := range routaUnitsForUninstall() {
 		fmt.Printf("→ disable %s\n", u)
 		_ = supervisor.DisableNow(u) // ignore: unit may not exist
-		_ = os.Remove(filepath.Join(paths.SystemdUserDir(), u))
+		_ = supervisor.Remove(u)
 	}
-	_ = os.Remove(filepath.Join(paths.SystemdUserDir(), "routa-php@.service"))
+	_ = supervisor.Remove(php.FPMUnitTemplate)
 	_ = supervisor.DaemonReload()
 
 	fmt.Println("→ untrust Caddy local CA (will sudo)")
@@ -59,14 +61,14 @@ func runUninstall(_ *cobra.Command, _ []string) error {
 }
 
 func routaUnitsForUninstall() []string {
-	units := []string{"routa-caddy.service", "routa-dns.service", services.RedisUnitName, services.MailpitUnitName}
+	units := []string{stack.CaddyUnit, stack.DNSUnit, services.RedisUnitName, services.MailpitUnitName}
 	units = append(units, services.MariaDBUnitNamesForUninstall()...)
 	units = append(units, services.MySQLUnitNamesForUninstall()...)
 	units = append(units, services.PostgresUnitNamesForUninstall()...)
 	units = append(units, services.MeilisearchUnitNamesForUninstall()...)
 	units = append(units, services.TypesenseUnitNamesForUninstall()...)
 	units = append(units, services.MinIOUnitNamesForUninstall()...)
-	return append(units, phpUnitsForUninstall(paths.SystemdUserDir(), paths.RunDir())...)
+	return append(units, phpUnitsForUninstall(paths.RunDir())...)
 }
 
 func routaDirsForPurge() []string {
@@ -80,25 +82,17 @@ func purgeRoutaDir(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-func phpUnitsForUninstall(systemdDir, runDir string) []string {
+func phpUnitsForUninstall(runDir string) []string {
 	seen := map[string]bool{}
 	addSpec := func(spec string) {
 		if spec == "" {
 			return
 		}
-		seen["routa-php@"+spec+".service"] = true
+		seen[php.FPMUnit(spec)] = true
 	}
 
-	for _, pattern := range []string{
-		filepath.Join(systemdDir, "default.target.wants", "routa-php@*.service"),
-		filepath.Join(systemdDir, "routa-php@*.service"),
-	} {
-		matches, _ := filepath.Glob(pattern)
-		for _, match := range matches {
-			unit := filepath.Base(match)
-			spec := strings.TrimSuffix(strings.TrimPrefix(unit, "routa-php@"), ".service")
-			addSpec(spec)
-		}
+	for _, unit := range supervisor.Defined("routa-php@*.service") {
+		addSpec(strings.TrimSuffix(strings.TrimPrefix(unit, "routa-php@"), ".service"))
 	}
 
 	for _, pattern := range []string{

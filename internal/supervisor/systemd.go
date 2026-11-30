@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -53,6 +54,26 @@ func (Systemd) DefinitionPaths(name string) []string {
 		filepath.Join(dir, name),
 		filepath.Join(dir, "default.target.wants", name),
 	}
+}
+
+func (Systemd) Defined(pattern string) []string {
+	dir := paths.SystemdUserDir()
+	seen := map[string]bool{}
+	for _, glob := range []string{
+		filepath.Join(dir, pattern),
+		filepath.Join(dir, "default.target.wants", pattern),
+	} {
+		matches, _ := filepath.Glob(glob)
+		for _, match := range matches {
+			seen[filepath.Base(match)] = true
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func (s Systemd) ExecArgs(name string) ([]string, error) {

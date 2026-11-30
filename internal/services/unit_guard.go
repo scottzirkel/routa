@@ -4,36 +4,29 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
-// A server that cannot start — a stale socket lock, a port taken, a corrupt
-// data directory — otherwise restarts every RestartSec forever. These limits
-// stop the unit after a few quick failures so it lands in "failed", where
-// `routa doctor` can see it, instead of looping unnoticed.
-const unitStartLimit = `StartLimitIntervalSec=60
-StartLimitBurst=5`
-
-// routaExecutable is swapped in tests.
-var routaExecutable = os.Executable
-
-// databaseRepairExec renders the ExecStartPre line that clears stale runtime
-// files before the server starts, so a restart recovers on its own instead of
-// failing against a lock its own crashed process left behind. It returns an
-// empty string when routa's binary path cannot be resolved to an absolute path,
-// since systemd rejects a unit whose Exec line is not absolute.
-func databaseRepairExec(engine, version, instance string) string {
+// databaseRepairCommands is the command a database runs before it starts to
+// clear stale runtime files, so a restart recovers on its own instead of
+// failing against a lock its own crashed process left behind. Databases also
+// get supervisor.DatabaseStartLimit, so one that still cannot start stops
+// after a few quick failures and shows as failed in `routa doctor` instead
+// of restarting forever. It is empty when routa's binary path cannot be
+// resolved to an absolute path, since a service manager needs one.
+func databaseRepairCommands(engine, version, instance string) [][]string {
 	bin := routaBinaryPath()
 	if bin == "" {
-		return ""
+		return nil
 	}
-	args := []string{"db", "repair", engine, version}
+	args := []string{bin, "db", "repair", engine, version}
 	if instance != "" {
 		args = append(args, instance)
 	}
-	// The leading "-" keeps a failed or missing repair from blocking the start.
-	return "ExecStartPre=-" + bin + " " + strings.Join(args, " ")
+	return [][]string{args}
 }
+
+// routaExecutable is swapped in tests.
+var routaExecutable = os.Executable
 
 func routaBinaryPath() string {
 	bin, err := routaExecutable()

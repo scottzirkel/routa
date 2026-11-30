@@ -16,23 +16,6 @@ const (
 	MariaDBDefaultPort = "3306"
 )
 
-const mariadbUnitTmpl = `[Unit]
-Description=routa MariaDB {{.Version}}
-After=network.target
-{{.StartLimit}}
-
-[Service]
-Type=simple
-{{if .RepairExec}}{{.RepairExec}}
-{{end}}ExecStart={{.Binary}} --defaults-file={{.ConfigPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
 const mariadbConfigTmpl = `[mysqld]
 bind-address=127.0.0.1
 port={{.Port}}
@@ -45,14 +28,6 @@ skip-networking=0
 [client]
 socket={{.SocketPath}}
 `
-
-type mariadbUnitData struct {
-	Version    string
-	Binary     string
-	ConfigPath string
-	StartLimit string
-	RepairExec string
-}
 
 type mariadbConfigData struct {
 	DataDir    string
@@ -80,12 +55,14 @@ func MariaDBWithPort(version, port string) Definition {
 
 func MariaDBInstanceWithPort(version, instance, port string) Definition {
 	return Definition{
-		Name:        "mariadb",
-		UnitName:    MariaDBUnitNameForInstance(version, instance),
-		BinaryName:  MariaDBBinaryName,
-		ConfigPath:  MariaDBConfigPathForInstance(version, instance),
-		DataDir:     MariaDBDataDirForInstance(version, instance),
-		RenderUnit:  func(binary string) (string, error) { return RenderMariaDBUnitForInstance(version, instance, binary) },
+		Name:       "mariadb",
+		UnitName:   MariaDBUnitNameForInstance(version, instance),
+		BinaryName: MariaDBBinaryName,
+		ConfigPath: MariaDBConfigPathForInstance(version, instance),
+		DataDir:    MariaDBDataDirForInstance(version, instance),
+		Spec: func(binary string) (supervisor.Spec, error) {
+			return MariaDBUnitSpecForInstance(version, instance, binary)
+		},
 		WriteConfig: func() error { return WriteMariaDBConfigForInstanceWithPort(version, instance, port) },
 	}
 }
@@ -151,22 +128,27 @@ func RenderMariaDBUnit(version, binary string) (string, error) {
 }
 
 func RenderMariaDBUnitForInstance(version, instance, binary string) (string, error) {
+	return renderSpec(MariaDBUnitSpecForInstance(version, instance, binary))
+}
+
+func MariaDBUnitSpecForInstance(version, instance, binary string) (supervisor.Spec, error) {
 	if err := ValidateMariaDBVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateMariaDBInstance(instance); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("mariadb binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("mariadb binary path cannot be empty")
 	}
-	return render("mariadb-unit", mariadbUnitTmpl, mariadbUnitData{
-		Version:    version,
-		Binary:     binary,
-		ConfigPath: MariaDBConfigPathForInstance(version, instance),
-		StartLimit: unitStartLimit,
-		RepairExec: databaseRepairExec("mariadb", version, instance),
-	})
+	return supervisor.Spec{
+		Name:           MariaDBUnitNameForInstance(version, instance),
+		Description:    "routa MariaDB " + version,
+		PreStart:       databaseRepairCommands("mariadb", version, instance),
+		Exec:           []string{binary, "--defaults-file=" + MariaDBConfigPathForInstance(version, instance)},
+		StartLimit:     supervisor.DatabaseStartLimit,
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func RenderMariaDBConfig(version string) (string, error) {

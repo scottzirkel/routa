@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -17,21 +18,6 @@ const (
 	RedisBinaryName   = "redis-server"
 	redisBindHostIPv4 = "127.0.0.1"
 )
-
-const redisUnitTmpl = `[Unit]
-Description=routa Redis
-After=network.target
-
-[Service]
-Type=simple
-ExecStart={{.Binary}} {{.ConfigPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=5
-
-[Install]
-WantedBy=default.target
-`
 
 const redisConfigTmpl = `bind 127.0.0.1 ::1
 protected-mode yes
@@ -54,11 +40,6 @@ const RedisDatabases = 64
 // configure.
 const redisDefaultDatabases = 16
 
-type redisUnitData struct {
-	Binary     string
-	ConfigPath string
-}
-
 type redisConfigData struct {
 	DataDir   string
 	PIDFile   string
@@ -77,7 +58,7 @@ func RedisWithPort(port string) Definition {
 		BinaryName:  RedisBinaryName,
 		ConfigPath:  RedisConfigPath(),
 		DataDir:     RedisDataDir(),
-		RenderUnit:  RenderRedisUnit,
+		Spec:        RedisUnitSpec,
 		WriteConfig: func() error { return WriteRedisConfigWithPort(port) },
 	}
 }
@@ -99,13 +80,19 @@ func RedisPIDFile() string {
 }
 
 func RenderRedisUnit(binary string) (string, error) {
+	return renderSpec(RedisUnitSpec(binary))
+}
+
+func RedisUnitSpec(binary string) (supervisor.Spec, error) {
 	if binary == "" {
-		return "", fmt.Errorf("redis binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("redis binary path cannot be empty")
 	}
-	return render("redis-unit", redisUnitTmpl, redisUnitData{
-		Binary:     binary,
-		ConfigPath: RedisConfigPath(),
-	})
+	return supervisor.Spec{
+		Name:           RedisUnitName,
+		Description:    "routa Redis",
+		Exec:           []string{binary, RedisConfigPath()},
+		StopTimeoutSec: 5,
+	}, nil
 }
 
 func RenderRedisConfig() (string, error) {

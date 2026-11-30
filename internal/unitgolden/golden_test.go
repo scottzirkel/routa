@@ -46,18 +46,12 @@ func TestGoldenUnits(t *testing.T) {
 		add(spec.Name, c, err)
 	}
 
-	if err := php.EnsureSystemdTemplate(); err != nil {
-		t.Fatal(err)
-	}
-	fpm, err := os.ReadFile(filepath.Join(root, "config", "systemd", "user", "routa-php@.service"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got["routa-php@.service"] = string(fpm)
+	c, err := supervisor.RenderSystemd(php.FPMSpec())
+	add(php.FPMUnitTemplate, c, err)
 
 	const bin = "/usr/bin/server"
 
-	c, err := services.RenderRedisUnit(bin)
+	c, err = services.RenderRedisUnit(bin)
 	add("redis.service", c, err)
 	c, err = services.RenderRedisConfigWithPort("6380")
 	add("redis.conf", c, err)

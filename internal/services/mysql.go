@@ -20,23 +20,6 @@ const (
 	MySQLDefaultPort = "3306"
 )
 
-const mysqlUnitTmpl = `[Unit]
-Description=routa MySQL {{.Version}}
-After=network.target
-{{.StartLimit}}
-
-[Service]
-Type=simple
-{{if .RepairExec}}{{.RepairExec}}
-{{end}}ExecStart={{.Binary}} --defaults-file={{.ConfigPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
 const mysqlConfigTmpl = `[mysqld]
 bind-address=127.0.0.1
 port={{.Port}}
@@ -54,14 +37,6 @@ var (
 	sharedLibraryErrorRE = regexp.MustCompile(`error while loading shared libraries: ([^:]+):`)
 	lddMissingLibraryRE  = regexp.MustCompile(`(?m)^\s*(\S+)\s+=>\s+not found$`)
 )
-
-type mysqlUnitData struct {
-	Version    string
-	Binary     string
-	ConfigPath string
-	StartLimit string
-	RepairExec string
-}
 
 type mysqlConfigData struct {
 	DataDir    string
@@ -94,12 +69,14 @@ func MySQLWithPort(version, port string) Definition {
 
 func MySQLInstanceWithPort(version, instance, port string) Definition {
 	return Definition{
-		Name:        "mysql",
-		UnitName:    MySQLUnitNameForInstance(version, instance),
-		BinaryName:  MySQLBinaryName,
-		ConfigPath:  MySQLConfigPathForInstance(version, instance),
-		DataDir:     MySQLDataDirForInstance(version, instance),
-		RenderUnit:  func(binary string) (string, error) { return RenderMySQLUnitForInstance(version, instance, binary) },
+		Name:       "mysql",
+		UnitName:   MySQLUnitNameForInstance(version, instance),
+		BinaryName: MySQLBinaryName,
+		ConfigPath: MySQLConfigPathForInstance(version, instance),
+		DataDir:    MySQLDataDirForInstance(version, instance),
+		Spec: func(binary string) (supervisor.Spec, error) {
+			return MySQLUnitSpecForInstance(version, instance, binary)
+		},
 		WriteConfig: func() error { return WriteMySQLConfigForInstanceWithPort(version, instance, port) },
 	}
 }
@@ -169,22 +146,27 @@ func RenderMySQLUnit(version, binary string) (string, error) {
 }
 
 func RenderMySQLUnitForInstance(version, instance, binary string) (string, error) {
+	return renderSpec(MySQLUnitSpecForInstance(version, instance, binary))
+}
+
+func MySQLUnitSpecForInstance(version, instance, binary string) (supervisor.Spec, error) {
 	if err := ValidateMySQLVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateMySQLInstance(instance); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("mysql binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("mysql binary path cannot be empty")
 	}
-	return render("mysql-unit", mysqlUnitTmpl, mysqlUnitData{
-		Version:    version,
-		Binary:     binary,
-		ConfigPath: MySQLConfigPathForInstance(version, instance),
-		StartLimit: unitStartLimit,
-		RepairExec: databaseRepairExec("mysql", version, instance),
-	})
+	return supervisor.Spec{
+		Name:           MySQLUnitNameForInstance(version, instance),
+		Description:    "routa MySQL " + version,
+		PreStart:       databaseRepairCommands("mysql", version, instance),
+		Exec:           []string{binary, "--defaults-file=" + MySQLConfigPathForInstance(version, instance)},
+		StartLimit:     supervisor.DatabaseStartLimit,
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func RenderMySQLConfig(version string) (string, error) {

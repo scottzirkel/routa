@@ -9,7 +9,12 @@ import (
 )
 
 func TestPHPUnitsForUninstallDiscoversEnabledAndRuntimeInstances(t *testing.T) {
-	systemdDir := t.TempDir()
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	systemdDir := filepath.Join(configHome, "systemd", "user")
+	if err := os.MkdirAll(systemdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	runDir := t.TempDir()
 
 	wantsDir := filepath.Join(systemdDir, "default.target.wants")
@@ -28,7 +33,7 @@ func TestPHPUnitsForUninstallDiscoversEnabledAndRuntimeInstances(t *testing.T) {
 		}
 	}
 
-	got := phpUnitsForUninstall(systemdDir, runDir)
+	got := phpUnitsForUninstall(runDir)
 	want := []string{"routa-php@8.2.service", "routa-php@8.3.service", "routa-php@8.4.service"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("phpUnitsForUninstall() = %#v, want %#v", got, want)
@@ -36,7 +41,12 @@ func TestPHPUnitsForUninstallDiscoversEnabledAndRuntimeInstances(t *testing.T) {
 }
 
 func TestPHPUnitsForUninstallIgnoresTemplatesAndMalformedRuntimeFiles(t *testing.T) {
-	systemdDir := t.TempDir()
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	systemdDir := filepath.Join(configHome, "systemd", "user")
+	if err := os.MkdirAll(systemdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	runDir := t.TempDir()
 
 	for _, path := range []string{
@@ -51,7 +61,7 @@ func TestPHPUnitsForUninstallIgnoresTemplatesAndMalformedRuntimeFiles(t *testing
 		}
 	}
 
-	got := phpUnitsForUninstall(systemdDir, runDir)
+	got := phpUnitsForUninstall(runDir)
 	want := []string{"routa-php@8.4.service"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("phpUnitsForUninstall() = %#v, want %#v", got, want)

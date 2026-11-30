@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/scottzirkel/routa/internal/paths"
+	"github.com/scottzirkel/routa/internal/supervisor"
 )
 
 const (
@@ -13,39 +14,19 @@ const (
 	MailpitSMTPPort = "1025"
 )
 
-const mailpitUnitTmpl = `[Unit]
-Description=routa Mailpit
-After=network.target
-
-[Service]
-Type=simple
-ExecStart={{.Binary}} --listen {{.WebAddr}} --smtp {{.SMTPAddr}} --database {{.DatabasePath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=5
-
-[Install]
-WantedBy=default.target
-`
-
-type mailpitUnitData struct {
-	Binary       string
-	WebAddr      string
-	SMTPAddr     string
-	DatabasePath string
-}
-
 func Mailpit() Definition {
 	return MailpitWithPorts(MailpitWebPort, MailpitSMTPPort)
 }
 
 func MailpitWithPorts(webPort, smtpPort string) Definition {
 	return Definition{
-		Name:        "mailpit",
-		UnitName:    MailpitUnitName,
-		BinaryName:  "mailpit",
-		DataDir:     MailpitDataDir(),
-		RenderUnit:  func(binary string) (string, error) { return RenderMailpitUnitWithPorts(binary, webPort, smtpPort) },
+		Name:       "mailpit",
+		UnitName:   MailpitUnitName,
+		BinaryName: "mailpit",
+		DataDir:    MailpitDataDir(),
+		Spec: func(binary string) (supervisor.Spec, error) {
+			return MailpitUnitSpecWithPorts(binary, webPort, smtpPort)
+		},
 		WriteConfig: EnsureMailpitDataDir,
 	}
 }
@@ -71,21 +52,25 @@ func RenderMailpitUnit(binary string) (string, error) {
 }
 
 func RenderMailpitUnitWithPorts(binary, webPort, smtpPort string) (string, error) {
+	return renderSpec(MailpitUnitSpecWithPorts(binary, webPort, smtpPort))
+}
+
+func MailpitUnitSpecWithPorts(binary, webPort, smtpPort string) (supervisor.Spec, error) {
 	if err := ValidateTCPPort("Mailpit web", webPort); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidateTCPPort("Mailpit SMTP", smtpPort); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("mailpit binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("mailpit binary path cannot be empty")
 	}
-	return render("mailpit-unit", mailpitUnitTmpl, mailpitUnitData{
-		Binary:       binary,
-		WebAddr:      "127.0.0.1:" + webPort,
-		SMTPAddr:     "127.0.0.1:" + smtpPort,
-		DatabasePath: MailpitDatabasePath(),
-	})
+	return supervisor.Spec{
+		Name:           MailpitUnitName,
+		Description:    "routa Mailpit",
+		Exec:           []string{binary, "--listen", "127.0.0.1:" + webPort, "--smtp", "127.0.0.1:" + smtpPort, "--database", MailpitDatabasePath()},
+		StopTimeoutSec: 5,
+	}, nil
 }
 
 func EnsureMailpitDataDir() error {

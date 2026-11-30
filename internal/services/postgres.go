@@ -16,25 +16,6 @@ const (
 	PostgresDefaultPort = "5432"
 )
 
-const postgresUnitTmpl = `[Unit]
-Description=routa Postgres {{.Version}}
-After=network.target
-{{.StartLimit}}
-
-[Service]
-Type=simple
-{{if .RepairExec}}{{.RepairExec}}
-{{end}}ExecStart={{.Binary}} -D {{.DataDir}} -c config_file={{.ConfigPath}}
-StandardOutput=append:{{.LogPath}}
-StandardError=append:{{.LogPath}}
-Restart=on-failure
-RestartSec=2
-TimeoutStopSec=30
-
-[Install]
-WantedBy=default.target
-`
-
 const postgresConfigTmpl = `listen_addresses = '127.0.0.1'
 port = {{.Port}}
 unix_socket_directories = '{{.RunDir}}'
@@ -42,16 +23,6 @@ external_pid_file = '{{.PIDFile}}'
 logging_collector = off
 log_destination = 'stderr'
 `
-
-type postgresUnitData struct {
-	Version    string
-	Binary     string
-	DataDir    string
-	ConfigPath string
-	LogPath    string
-	StartLimit string
-	RepairExec string
-}
 
 type postgresConfigData struct {
 	RunDir  string
@@ -77,12 +48,14 @@ func PostgresWithPort(version, port string) Definition {
 
 func PostgresInstanceWithPort(version, instance, port string) Definition {
 	return Definition{
-		Name:        "postgres",
-		UnitName:    PostgresUnitNameForInstance(version, instance),
-		BinaryName:  PostgresBinaryName,
-		ConfigPath:  PostgresConfigPathForInstance(version, instance),
-		DataDir:     PostgresDataDirForInstance(version, instance),
-		RenderUnit:  func(binary string) (string, error) { return RenderPostgresUnitForInstance(version, instance, binary) },
+		Name:       "postgres",
+		UnitName:   PostgresUnitNameForInstance(version, instance),
+		BinaryName: PostgresBinaryName,
+		ConfigPath: PostgresConfigPathForInstance(version, instance),
+		DataDir:    PostgresDataDirForInstance(version, instance),
+		Spec: func(binary string) (supervisor.Spec, error) {
+			return PostgresUnitSpecForInstance(version, instance, binary)
+		},
 		WriteConfig: func() error { return WritePostgresConfigForInstanceWithPort(version, instance, port) },
 	}
 }
@@ -140,24 +113,28 @@ func RenderPostgresUnit(version, binary string) (string, error) {
 }
 
 func RenderPostgresUnitForInstance(version, instance, binary string) (string, error) {
+	return renderSpec(PostgresUnitSpecForInstance(version, instance, binary))
+}
+
+func PostgresUnitSpecForInstance(version, instance, binary string) (supervisor.Spec, error) {
 	if err := ValidatePostgresVersion(version); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if err := ValidatePostgresInstance(instance); err != nil {
-		return "", err
+		return supervisor.Spec{}, err
 	}
 	if binary == "" {
-		return "", fmt.Errorf("postgres binary path cannot be empty")
+		return supervisor.Spec{}, fmt.Errorf("postgres binary path cannot be empty")
 	}
-	return render("postgres-unit", postgresUnitTmpl, postgresUnitData{
-		Version:    version,
-		Binary:     binary,
-		DataDir:    PostgresDataDirForInstance(version, instance),
-		ConfigPath: PostgresConfigPathForInstance(version, instance),
-		LogPath:    PostgresLogPathForInstance(version, instance),
-		StartLimit: unitStartLimit,
-		RepairExec: databaseRepairExec("postgres", version, instance),
-	})
+	return supervisor.Spec{
+		Name:           PostgresUnitNameForInstance(version, instance),
+		Description:    "routa Postgres " + version,
+		PreStart:       databaseRepairCommands("postgres", version, instance),
+		Exec:           []string{binary, "-D", PostgresDataDirForInstance(version, instance), "-c", "config_file=" + PostgresConfigPathForInstance(version, instance)},
+		LogFile:        PostgresLogPathForInstance(version, instance),
+		StartLimit:     supervisor.DatabaseStartLimit,
+		StopTimeoutSec: 30,
+	}, nil
 }
 
 func RenderPostgresConfig(version string) (string, error) {

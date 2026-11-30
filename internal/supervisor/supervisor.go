@@ -20,6 +20,9 @@ type Manager interface {
 	DefinitionPaths(name string) []string
 	// ExecArgs reads the command line back from name's saved definition.
 	ExecArgs(name string) ([]string, error)
+	// Defined lists, sorted, the names matching the glob pattern that have
+	// a definition or an enabled link.
+	Defined(pattern string) []string
 
 	EnableNow(name string) error
 	DisableNow(name string) error
@@ -66,6 +69,7 @@ func DaemonReload() error                         { return current.DaemonReload(
 func Remove(names ...string) error                { return current.Remove(names...) }
 func DefinitionPaths(name string) []string        { return current.DefinitionPaths(name) }
 func ExecArgs(name string) ([]string, error)      { return current.ExecArgs(name) }
+func Defined(pattern string) []string             { return current.Defined(pattern) }
 func EnableNow(name string) error                 { return current.EnableNow(name) }
 func DisableNow(name string) error                { return current.DisableNow(name) }
 func Start(names ...string) error                 { return current.Start(names...) }

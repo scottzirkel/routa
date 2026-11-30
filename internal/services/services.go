@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -21,7 +20,7 @@ type Definition struct {
 	BinaryName  string
 	ConfigPath  string
 	DataDir     string
-	RenderUnit  func(binary string) (string, error)
+	Spec        func(binary string) (supervisor.Spec, error)
 	WriteConfig func() error
 }
 
@@ -42,21 +41,11 @@ func WriteFiles(def Definition, bin string) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(paths.SystemdUserDir(), 0o755); err != nil {
-		return err
-	}
-	content, err := def.RenderUnit(bin)
+	spec, err := def.Spec(bin)
 	if err != nil {
 		return err
 	}
-	if err := writeUserUnit(def.UnitName, content); err != nil {
-		return err
-	}
-	return nil
-}
-
-func writeUserUnit(unitName, content string) error {
-	return os.WriteFile(filepath.Join(paths.SystemdUserDir(), unitName), []byte(content), 0o644)
+	return supervisor.Write(spec)
 }
 
 func ensureDir(path string) error {
@@ -252,30 +241,18 @@ func databaseDefaultInstanceExists(root, version, defaultConfigFile string) bool
 }
 
 func databaseUnitNamesForUninstall(prefix string, validateVersion, validateInstance func(string) error) []string {
-	seen := map[string]bool{}
-	for _, pattern := range []string{
-		filepath.Join(paths.SystemdUserDir(), prefix+"*.service"),
-		filepath.Join(paths.SystemdUserDir(), "default.target.wants", prefix+"*.service"),
-	} {
-		matches, _ := filepath.Glob(pattern)
-		for _, match := range matches {
-			unit := filepath.Base(match)
-			token := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
-			version, instance := splitDatabaseInstanceToken(token)
-			if err := validateVersion(version); err != nil {
-				continue
-			}
-			if err := validateInstance(instance); err != nil {
-				continue
-			}
-			seen[unit] = true
+	var units []string
+	for _, unit := range supervisor.Defined(prefix + "*.service") {
+		token := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
+		version, instance := splitDatabaseInstanceToken(token)
+		if err := validateVersion(version); err != nil {
+			continue
 		}
-	}
-	units := make([]string, 0, len(seen))
-	for unit := range seen {
+		if err := validateInstance(instance); err != nil {
+			continue
+		}
 		units = append(units, unit)
 	}
-	sort.Strings(units)
 	return units
 }
 
@@ -300,26 +277,22 @@ func readVersionDirs(root string, validate func(string) error) ([]string, error)
 }
 
 func versionedUnitNamesForUninstall(prefix string, validate func(string) error) []string {
-	seen := map[string]bool{}
-	for _, pattern := range []string{
-		filepath.Join(paths.SystemdUserDir(), prefix+"*.service"),
-		filepath.Join(paths.SystemdUserDir(), "default.target.wants", prefix+"*.service"),
-	} {
-		matches, _ := filepath.Glob(pattern)
-		for _, match := range matches {
-			unit := filepath.Base(match)
-			version := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
-			if err := validate(version); err == nil {
-				seen[unit] = true
-			}
+	var units []string
+	for _, unit := range supervisor.Defined(prefix + "*.service") {
+		version := strings.TrimSuffix(strings.TrimPrefix(unit, prefix), ".service")
+		if err := validate(version); err == nil {
+			units = append(units, unit)
 		}
 	}
-	units := make([]string, 0, len(seen))
-	for unit := range seen {
-		units = append(units, unit)
-	}
-	sort.Strings(units)
 	return units
+}
+
+// renderSpec is spec's systemd unit text.
+func renderSpec(spec supervisor.Spec, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	return supervisor.RenderSystemd(spec)
 }
 
 func render(name, tmpl string, data any) (string, error) {

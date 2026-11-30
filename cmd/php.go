@@ -628,7 +628,7 @@ var phpInstallCmd = &cobra.Command{
 				return err
 			}
 		}
-		if err := php.EnsureSystemdTemplate(); err != nil {
+		if err := php.WriteFPMUnit(); err != nil {
 			return err
 		}
 		if err := supervisor.DaemonReload(); err != nil {
@@ -661,7 +661,7 @@ var phpInstallCmd = &cobra.Command{
 		// This comes after RefreshFPMConfigsForSites on purpose: that reloads
 		// running instances with SIGUSR2, and a php-fpm only a moment old has no
 		// handler for it yet, so the signal would kill it.
-		unit := fmt.Sprintf("routa-php@%s.service", rel.Version.MinorString())
+		unit := php.FPMUnit(rel.Version.MinorString())
 		wasRunning := supervisor.IsActive(unit)
 		if err := supervisor.EnableNow(unit); err != nil {
 			return err
@@ -676,7 +676,7 @@ var phpInstallCmd = &cobra.Command{
 		}
 		// A site pinned to this exact patch runs its own instance; a reinstall
 		// replaced its binary too.
-		if exactUnit := fmt.Sprintf("routa-php@%s.service", rel.Version); supervisor.IsActive(exactUnit) {
+		if exactUnit := php.FPMUnit(rel.Version.String()); supervisor.IsActive(exactUnit) {
 			if err := supervisor.Restart(exactUnit); err != nil {
 				return fmt.Errorf("restart %s: %w", exactUnit, err)
 			}
@@ -904,7 +904,7 @@ func applyPHPINIChange(cmd *cobra.Command, spec string) error {
 	if err := php.WriteFPMConfig(spec); err != nil {
 		return err
 	}
-	unit := fmt.Sprintf("routa-php@%s.service", spec)
+	unit := php.FPMUnit(spec)
 	if !supervisor.IsActive(unit) {
 		fmt.Fprintf(cmd.OutOrStdout(), "generated FPM config; %s is not running\n", unit)
 		return nil
@@ -1113,7 +1113,7 @@ var phpRmCmd = &cobra.Command{
 				continue
 			}
 			seen[spec] = true
-			_ = supervisor.DisableNow(fmt.Sprintf("routa-php@%s.service", spec))
+			_ = supervisor.DisableNow(php.FPMUnit(spec))
 		}
 		if err := php.RemoveVersion(v); err != nil {
 			return err

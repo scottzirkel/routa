@@ -48,23 +48,6 @@ decorate_workers_output = no
 {{end}}
 `
 
-// systemd template — %i is the version spec.
-const fpmUnitTmpl = `[Unit]
-Description=routa PHP-FPM (%i)
-After=network.target
-
-[Service]
-Type=simple
-ExecStart={{.PHPDir}}/%i/bin/php-fpm --nodaemonize --php-ini {{.RunDir}}/php-fpm-%i.ini --fpm-config {{.RunDir}}/php-fpm-%i.conf
-ExecReload=/bin/kill -USR2 $MAINPID
-Restart=on-failure
-RestartSec=2
-KillSignal=SIGQUIT
-TimeoutStopSec=5
-
-[Install]
-WantedBy=default.target
-`
 
 type fpmTmplData struct {
 	RunDir          string
@@ -80,11 +63,6 @@ type SitePool struct {
 	// Settings is the PHP version's pool settings with the site's per-project
 	// settings layered on top.
 	Settings []INISetting
-}
-
-type unitTmplData struct {
-	PHPDir string
-	RunDir string
 }
 
 func WriteFPMConfig(spec string) error {
@@ -148,7 +126,7 @@ func RefreshFPMConfigsForSites(sites []site.Resolved) error {
 		if err := WriteFPMConfig(spec); err != nil {
 			return err
 		}
-		unit := fmt.Sprintf("routa-php@%s.service", spec)
+		unit := FPMUnit(spec)
 		if supervisor.IsActive(unit) {
 			if err := supervisor.Reload(unit); err != nil {
 				return fmt.Errorf("reload %s: %w", unit, err)
@@ -183,21 +161,29 @@ func sitePoolsForSpec(spec string, base []INISetting) ([]SitePool, error) {
 	return pools, nil
 }
 
-func EnsureSystemdTemplate() error {
-	if err := os.MkdirAll(paths.SystemdUserDir(), 0o755); err != nil {
-		return err
+// FPMUnit is the unit that runs PHP-FPM for the version spec.
+func FPMUnit(spec string) string {
+	return "routa-php@" + spec + ".service"
+}
+
+// FPMUnitTemplate is the template every FPMUnit is an instance of.
+const FPMUnitTemplate = "routa-php@.service"
+
+// FPMSpec runs PHP-FPM for whichever version spec the unit is started as.
+func FPMSpec() supervisor.Spec {
+	return supervisor.Spec{
+		Name:           FPMUnitTemplate,
+		Description:    "routa PHP-FPM (%i)",
+		Exec:           []string{filepath.Join(paths.PHPDir(), "%i", "bin", "php-fpm"), "--nodaemonize", "--php-ini", filepath.Join(paths.RunDir(), "php-fpm-%i.ini"), "--fpm-config", filepath.Join(paths.RunDir(), "php-fpm-%i.conf")},
+		ReloadSignal:   "USR2",
+		StopSignal:     "SIGQUIT",
+		StopTimeoutSec: 5,
 	}
-	t := template.Must(template.New("u").Parse(fpmUnitTmpl))
-	dest := filepath.Join(paths.SystemdUserDir(), "routa-php@.service")
-	f, err := os.Create(dest)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return t.Execute(f, unitTmplData{
-		PHPDir: paths.PHPDir(),
-		RunDir: paths.RunDir(),
-	})
+}
+
+// WriteFPMUnit saves the PHP-FPM unit template.
+func WriteFPMUnit() error {
+	return supervisor.Write(FPMSpec())
 }
 
 func SocketPath(spec string) string {
