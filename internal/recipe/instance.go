@@ -211,9 +211,9 @@ func (r *Recipe) Candidates(version string) []string {
 	return append(out, r.Program.Fallbacks...)
 }
 
-// PreStartFunc returns the commands a routa hook runs before an instance
+// PreStartFunc returns the commands routa's hook runs before r's instance
 // starts.
-type PreStartFunc func(hook string, inst Instance) ([][]string, error)
+type PreStartFunc func(hook string, r *Recipe, inst Instance) ([][]string, error)
 
 // Spec is how the supervisor runs inst.
 func (r *Recipe) Spec(inst Instance, preStart PreStartFunc) (supervisor.Spec, error) {
@@ -250,7 +250,7 @@ func (r *Recipe) Spec(inst Instance, preStart PreStartFunc) (supervisor.Spec, er
 		if preStart == nil {
 			return supervisor.Spec{}, fmt.Errorf("%s needs the %s hook", r.Name, hook)
 		}
-		cmds, err := preStart(hook, inst)
+		cmds, err := preStart(hook, r, inst)
 		if err != nil {
 			return supervisor.Spec{}, err
 		}

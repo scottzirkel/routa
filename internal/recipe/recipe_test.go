@@ -125,7 +125,7 @@ func TestSpecRunsPreStartHooks(t *testing.T) {
 	if _, err := r.Spec(inst, nil); err == nil {
 		t.Fatal("built a spec without the db-repair hook")
 	}
-	spec, err := r.Spec(inst, func(hook string, got Instance) ([][]string, error) {
+	spec, err := r.Spec(inst, func(hook string, _ *Recipe, got Instance) ([][]string, error) {
 		if hook != "db-repair" || got.Version != "16" {
 			t.Fatalf("hook %s for %#v", hook, got)
 		}

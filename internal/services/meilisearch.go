@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"github.com/scottzirkel/routa/internal/recipe"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -26,16 +27,18 @@ func ValidateMeilisearchVersion(version string) error {
 	return validateVersionLabel("Meilisearch", version)
 }
 
+func meilisearchRecipe() *recipe.Recipe { return recipe.MustBuiltin("meilisearch") }
+
 func MeilisearchUnitName(version string) string {
-	return "routa-meilisearch@" + version + ".service"
+	return meilisearchRecipe().Unit(recipe.Instance{Version: version})
 }
 
 func MeilisearchDataDir(version string) string {
-	return filepath.Join(paths.DataDir(), "services", "meilisearch", version)
+	return meilisearchRecipe().DataDir(recipe.Instance{Version: version})
 }
 
 func MeilisearchLogPath(version string) string {
-	return filepath.Join(paths.LogDir(), "meilisearch-"+version+".log")
+	return meilisearchRecipe().LogFile(recipe.Instance{Version: version})
 }
 
 func RenderMeilisearchUnit(version, binary string) (string, error) {
@@ -56,13 +59,7 @@ func MeilisearchUnitSpecWithPort(version, binary, port string) (supervisor.Spec,
 	if binary == "" {
 		return supervisor.Spec{}, fmt.Errorf("meilisearch binary path cannot be empty")
 	}
-	return supervisor.Spec{
-		Name:           MeilisearchUnitName(version),
-		Description:    "routa Meilisearch " + version,
-		Exec:           []string{binary, "--env", "development", "--http-addr", "127.0.0.1:" + port, "--db-path", MeilisearchDataDir(version)},
-		LogFile:        MeilisearchLogPath(version),
-		StopTimeoutSec: 30,
-	}, nil
+	return recipeSpec("meilisearch", recipe.Instance{Version: version, Binary: binary, Ports: map[string]string{"api": port}})
 }
 
 func WriteMeilisearchFiles(version, binary string) error {
@@ -118,18 +115,7 @@ func findMeilisearchBinaryWith(version string, lookPath lookPathFunc, output com
 }
 
 func meilisearchBinaryCandidates(version string) []string {
-	major := majorVersionLabel(version)
-	return []string{
-		"meilisearch-" + version,
-		"meilisearch" + version,
-		filepath.Join("/usr/local/meilisearch", version, "meilisearch"),
-		filepath.Join("/opt/meilisearch", version, "meilisearch"),
-		"meilisearch-" + major,
-		"meilisearch" + major,
-		filepath.Join("/usr/local/meilisearch", major, "meilisearch"),
-		filepath.Join("/opt/meilisearch", major, "meilisearch"),
-		MeilisearchBinaryName,
-	}
+	return meilisearchRecipe().Candidates(version)
 }
 
 func InstalledMeilisearchInstances() ([]MeilisearchInstance, error) {
