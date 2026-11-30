@@ -5,6 +5,12 @@ priority, not commitment.
 
 ## Pending release
 
+- None.
+
+## Released
+
+### v1.16.0 — routa's own PHP builds and a service manager layer
+
 - **routa's own PHP builds** — static-php.dev stopped publishing in July 2026,
   so routa now builds PHP itself. The `php builds` workflow compiles the CLI,
   PHP-FPM, Xdebug, and pcov with static-php-cli, checks php.net weekly, and
@@ -29,8 +35,20 @@ priority, not commitment.
   sets a value for web requests to one project. It reaches every site served
   from that folder and its workspaces, and moves with them between PHP
   versions.
-
-## Released
+- **Laravel workspaces apart in Redis by key prefix** — `routa workspace add`
+  and `fix` give a Laravel workspace its own `REDIS_PREFIX`, `HORIZON_PREFIX`,
+  and other `REDIS_*_PREFIX` values instead of new database numbers, so `add`
+  no longer runs out of Redis databases. `rm --drop-database` empties the
+  workspace's own Redis databases and deletes the keys under its own
+  prefixes, never ones another checkout uses.
+- **Shared test databases** — `"workspace": {"testDatabases": "shared"}` in
+  `.routa.json` keeps the parent's test database names in each workspace.
+- **One service manager layer** — routa starts, stops, and checks every
+  background program, and reads its logs, through one layer instead of
+  calling `systemctl`, `systemd-run`, and `journalctl` from many places. The
+  unit files it writes are byte-for-byte the same. A failed restart or reload
+  now reports systemctl's message as the error. The same layer can already
+  write launchd plists, the first step toward macOS support.
 
 ### v1.15.0 — Workspace setup steps and actions
 
