@@ -2,11 +2,12 @@ package supervisor
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
-// Manager runs and inspects routa's programs. The systemd backend is the
-// only one today; a launchd backend for macOS will follow.
+// Manager runs and inspects routa's programs: Systemd on Linux, Launchd on
+// macOS.
 type Manager interface {
 	// Write saves each spec's definition. Call DaemonReload afterwards so
 	// the manager sees the change.
@@ -52,7 +53,14 @@ type Manager interface {
 	LogsCmd(names []string, lines int, follow bool) *exec.Cmd
 }
 
-var current Manager = Systemd{}
+var current = defaultManager()
+
+func defaultManager() Manager {
+	if runtime.GOOS == "darwin" {
+		return Launchd{}
+	}
+	return Systemd{}
+}
 
 // Default is the manager routa uses.
 func Default() Manager { return current }

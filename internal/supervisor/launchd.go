@@ -11,9 +11,8 @@ import (
 	"strings"
 )
 
-// launchd support is render-only for now: it proves a Spec carries what a
-// macOS launch agent needs. The Manager that loads these with launchctl
-// comes with the macOS port.
+// RenderLaunchd turns a Spec into a launch agent plist. The Launchd manager
+// loads these with launchctl on macOS.
 
 // LaunchdLabel is the launch agent label for a unit name, such as
 // "dev.routa.redis" for "routa-redis.service".
@@ -24,8 +23,9 @@ func LaunchdLabel(name string) string {
 }
 
 // LaunchdGaps lists what spec asks for that a launch agent cannot do by
-// itself. The macOS port has to cover each one, likely by having routa wrap
-// the program.
+// itself. The Launchd manager covers PreStart with `routa supervise` and
+// Reload by sending the signal or running the command itself; the rest go
+// without.
 func LaunchdGaps(spec Spec) []string {
 	var gaps []string
 	if len(spec.PreStart) > 0 {
@@ -72,13 +72,46 @@ func RenderLaunchd(spec Spec, instance, logDir string) (string, error) {
 	label := LaunchdLabel(name)
 	logFile := spec.LogFile
 	if logFile == "" {
-		logFile = filepath.Join(logDir, strings.TrimPrefix(label, "dev.routa.")+".log")
+		logFile = defaultLaunchdLog(logDir, label)
 	}
 	env, err := readEnvFile(spec.EnvFile)
 	if err != nil {
 		return "", err
 	}
-	throttle := spec.RestartSec
+	return renderPlist(plistJob{
+		Label:       label,
+		Description: spec.Description,
+		Args:        spec.Exec,
+		Env:         env,
+		RestartSec:  spec.RestartSec,
+		ExitTimeout: spec.StopTimeoutSec,
+		FileLimit:   spec.FileLimit,
+		LogFile:     logFile,
+	}), nil
+}
+
+// defaultLaunchdLog is where a job's output goes when its spec names no
+// log file, since launchd has no journal.
+func defaultLaunchdLog(logDir, label string) string {
+	return filepath.Join(logDir, strings.TrimPrefix(label, "dev.routa.")+".log")
+}
+
+// plistJob is what a launch agent plist holds.
+type plistJob struct {
+	Label       string
+	Description string
+	Args        []string
+	Env         map[string]string
+	// Dir is the working directory; empty keeps launchd's default.
+	Dir         string
+	RestartSec  int
+	ExitTimeout int
+	FileLimit   int
+	LogFile     string
+}
+
+func renderPlist(job plistJob) string {
+	throttle := job.RestartSec
 	if throttle == 0 {
 		throttle = DefaultRestartSec
 	}
@@ -99,30 +132,33 @@ func RenderLaunchd(spec Spec, instance, logDir string) (string, error) {
 		b.WriteString("\t<integer>" + strconv.Itoa(v) + "</integer>\n")
 	}
 
-	str("Label", label)
-	if spec.Description != "" {
+	str("Label", job.Label)
+	if job.Description != "" {
 		// launchd ignores unknown keys; this one keeps the plist readable.
-		str("ServiceDescription", spec.Description)
+		str("ServiceDescription", job.Description)
 	}
 	key("ProgramArguments")
 	b.WriteString("\t<array>\n")
-	for _, arg := range spec.Exec {
+	for _, arg := range job.Args {
 		b.WriteString("\t\t<string>" + xmlEscape(arg) + "</string>\n")
 	}
 	b.WriteString("\t</array>\n")
-	if len(env) > 0 {
+	if len(job.Env) > 0 {
 		key("EnvironmentVariables")
 		b.WriteString("\t<dict>\n")
-		keys := make([]string, 0, len(env))
-		for k := range env {
+		keys := make([]string, 0, len(job.Env))
+		for k := range job.Env {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
 			b.WriteString("\t\t<key>" + xmlEscape(k) + "</key>\n")
-			b.WriteString("\t\t<string>" + xmlEscape(env[k]) + "</string>\n")
+			b.WriteString("\t\t<string>" + xmlEscape(job.Env[k]) + "</string>\n")
 		}
 		b.WriteString("\t</dict>\n")
+	}
+	if job.Dir != "" {
+		str("WorkingDirectory", job.Dir)
 	}
 	key("RunAtLoad")
 	b.WriteString("\t<true/>\n")
@@ -130,19 +166,19 @@ func RenderLaunchd(spec Spec, instance, logDir string) (string, error) {
 	key("KeepAlive")
 	b.WriteString("\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n")
 	num("ThrottleInterval", throttle)
-	if spec.StopTimeoutSec > 0 {
-		num("ExitTimeOut", spec.StopTimeoutSec)
+	if job.ExitTimeout > 0 {
+		num("ExitTimeOut", job.ExitTimeout)
 	}
-	if spec.FileLimit > 0 {
+	if job.FileLimit > 0 {
 		for _, k := range []string{"SoftResourceLimits", "HardResourceLimits"} {
 			key(k)
-			b.WriteString("\t<dict>\n\t\t<key>NumberOfFiles</key>\n\t\t<integer>" + strconv.Itoa(spec.FileLimit) + "</integer>\n\t</dict>\n")
+			b.WriteString("\t<dict>\n\t\t<key>NumberOfFiles</key>\n\t\t<integer>" + strconv.Itoa(job.FileLimit) + "</integer>\n\t</dict>\n")
 		}
 	}
-	str("StandardOutPath", logFile)
-	str("StandardErrorPath", logFile)
+	str("StandardOutPath", job.LogFile)
+	str("StandardErrorPath", job.LogFile)
 	b.WriteString("</dict>\n</plist>\n")
-	return b.String(), nil
+	return b.String()
 }
 
 // readEnvFile reads KEY=value lines, skipping blanks and comments.
