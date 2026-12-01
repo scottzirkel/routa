@@ -91,3 +91,36 @@ func TestIsPhaseTwo(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownNamesGetAPageNotABrokenConnection(t *testing.T) {
+	for _, cfg := range []RootConfig{PhaseOne(), {HTTPPort: 80, HTTPSPort: 443, AdminPort: 2019, IntermediateLifetime: "730d"}} {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		if err := Write(cfg); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(data)
+		for _, want := range []string{
+			// Certificates for unclaimed names, but only .test ones, checked on
+			// Caddy's own HTTP port.
+			"\ton_demand_tls {\n\t\task http://127.0.0.1:" + strconv.Itoa(cfg.HTTPPort) + siteCheckPath + "\n\t}\n",
+			"http://127.0.0.1 {\n\tbind 127.0.0.1\n",
+			"\t\tpath " + siteCheckPath + "\n\t\texpression {query.domain}.endsWith('.test')\n",
+			"https:// {\n\tbind 127.0.0.1\n\ttls internal {\n\t\ton_demand\n\t}\n",
+			"routa has no site named {host}.",
+			"routa track ~/code",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("HTTP port %d: Caddyfile missing %q:\n%s", cfg.HTTPPort, want, got)
+			}
+		}
+		// Sites come first, so a known name never reaches the catch-all.
+		if strings.Index(got, "import ") > strings.Index(got, "https:// {") {
+			t.Fatal("the catch-all comes before the sites")
+		}
+	}
+}

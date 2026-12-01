@@ -103,6 +103,10 @@ step "port 80 reaches Caddy before any site exists"
 location="$(curl -fsS -o /dev/null -w '%{redirect_url}' -H 'Host: fresh.test' http://127.0.0.1/)"
 [[ "$location" == "https://fresh.test/" ]] || { echo "http://127.0.0.1/ redirected to '$location'" >&2; false; }
 
+step "a name with no site explains itself"
+page="$(curl -sS --cacert "$root" https://nosuch.test/)"
+grep -q 'routa has no site named nosuch.test' <<< "$page" || { echo "https://nosuch.test/ answered: $page" >&2; false; }
+
 step "cutover is not needed"
 out="$("$routa" cutover)"
 echo "$out"

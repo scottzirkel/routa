@@ -20,6 +20,9 @@ const rootTmpl = `{{if .Forwarded}}` + forwardedMarker + `
 	auto_https disable_redirects
 {{- end}}
 	admin      127.0.0.1:{{.AdminPort}}
+	on_demand_tls {
+		ask http://127.0.0.1:{{.HTTPPort}}` + siteCheckPath + `
+	}
 	pki {
 		ca local {
 			intermediate_lifetime {{.IntermediateLifetime}}
@@ -36,6 +39,40 @@ const rootTmpl = `{{if .Forwarded}}` + forwardedMarker + `
 }
 
 import {{.SitesDir}}/*.caddy
+
+# Caddy asks this before making a certificate for a name with no site of its
+# own (below), so it makes them for .test names only.
+http://127.0.0.1 {
+	bind 127.0.0.1
+	@test {
+		path ` + siteCheckPath + `
+		expression {query.domain}.endsWith('.test')
+	}
+	respond @test 200
+	respond 404
+}
+
+# Any other name: say there is no such site and how to add one, rather than
+# leave the browser with a broken connection.
+https:// {
+	bind 127.0.0.1
+	tls internal {
+		on_demand
+	}
+	header Content-Type "text/plain; charset=utf-8"
+	respond <<TEXT
+		routa has no site named {host}.
+
+		To serve a project here, run this in the project's folder:
+		  routa link
+
+		To serve every project in a folder (such as ~/code) as <folder>.test:
+		  routa track ~/code
+
+		To see the sites routa serves:
+		  routa status
+		TEXT 404
+}
 {{- if .Forwarded}}
 
 # Send plain HTTP to HTTPS on the standard port, which routa relays to Caddy.
@@ -45,6 +82,10 @@ http:// {
 }
 {{- end}}
 `
+
+// siteCheckPath is where Caddy asks whether it may make a certificate for a
+// name no site claims.
+const siteCheckPath = "/routa/site-check"
 
 // forwardedMarker opens a Caddyfile whose standard ports reach Caddy through
 // a forward, so routa can tell it is the cutover config. routa v1.17.0 added

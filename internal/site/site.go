@@ -362,6 +362,39 @@ func detect(path string) (Kind, string) {
 	return KindStatic, path
 }
 
+// projectMarkers are files and folders that make a folder look like a
+// project rather than a folder of projects.
+var projectMarkers = []string{".git", "composer.json", "package.json", "artisan", "index.php", "index.html", "public"}
+
+func looksLikeProject(dir string) bool {
+	for _, m := range projectMarkers {
+		if exists(filepath.Join(dir, m)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ProjectsInside lists the folders in dir that look like projects, when dir
+// itself does not look like one; otherwise it returns nil. It catches
+// `routa link` run in a folder of projects, which `routa track` is for.
+func ProjectsInside(dir string) []string {
+	if looksLikeProject(dir) {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var projects []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && looksLikeProject(filepath.Join(dir, e.Name())) {
+			projects = append(projects, e.Name())
+		}
+	}
+	return projects
+}
+
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil

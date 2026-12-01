@@ -548,6 +548,9 @@ export default defineConfig({
 })
 ```
 
+On a Mac, Caddy's folder is `~/Library/Application Support/Caddy` rather than
+`~/.local/share/caddy`.
+
 The Caddy root certificate lives at
 `~/.local/share/caddy/pki/authorities/local/root.crt` and is installed into the
 system trust store by `routa install`. routa asks Caddy's internal issuer for
@@ -1228,8 +1231,9 @@ routa works the same way on a Mac, with these differences:
     Caddy on 127.0.0.1. The daemon runs a root-owned copy of routa from
     `/Library/PrivilegedHelperTools` and gives up root once it holds the
     ports. Its log is `/Library/Logs/dev.routa.forward.log`.
-- After install, `routa link` in a project folder and open
-  `https://<folder>.test`. `routa uninstall` undoes everything above.
+- After install, `routa track ~/code` serves every project in that folder as
+  `https://<folder>.test`, and `routa link` serves just the folder you are in.
+  `routa uninstall` undoes everything above.
 - If another program holds ports 80 and 443 (Docker running Sail, Herd or
   Valet), install says so. Stop it and routa takes the ports over within a
   few seconds. If Valet or Herd wrote its own `/etc/resolver/test`, install
@@ -1240,19 +1244,82 @@ routa works the same way on a Mac, with these differences:
 
 ### Coming from Laravel Sail
 
-1. Stop Sail's containers in each project: `sail down`. Sail's Docker holds
-   port 80 while it runs.
-2. Install the services you used from Homebrew, for example
-   `brew install mysql@8.4 redis mailpit`, and start them with routa:
-   `routa db start mysql 8.4`, `routa redis start`, `routa mail start`.
-   To keep Sail's database login, run
-   `routa db credentials mysql 8.4 --user sail --password password`.
-3. In the project's `.env`, point the hosts at this Mac instead of Sail's
-   containers: `DB_HOST=127.0.0.1`, `REDIS_HOST=127.0.0.1`,
-   `MAIL_HOST=127.0.0.1` (Mailpit's SMTP port stays 1025), and
-   `APP_URL=https://<folder>.test`.
-4. `routa link` in the project folder, `routa php install 8.4`, then open
-   `https://<folder>.test`.
+Once, on your Mac:
+
+1. In each project, save any database you want to keep (skip this if you
+   re-seed), then stop Sail. Sail's Docker holds port 80 while it runs. Use
+   your `DB_DATABASE` in place of `myapp`.
+
+   ```bash
+   sail exec -T mysql mysqldump -u sail -ppassword myapp > dump.sql
+   sail down
+   ```
+
+2. Install routa and set it up. It asks for your password once.
+
+   ```bash
+   brew install scottzirkel/routa/routa
+   routa install
+   ```
+
+3. Serve every project in your projects folder. Each folder becomes
+   `https://<folder>.test`. For a single project elsewhere, run `routa link`
+   inside it instead.
+
+   ```bash
+   routa track ~/code
+   ```
+
+4. Install PHP, and make `php`, `artisan` and Composer use it. The last line
+   puts routa's `php` ahead of any other on your `PATH`; open a new terminal
+   afterwards. `routa php shim status` confirms which `php` runs.
+
+   ```bash
+   routa php install 8.4
+   routa php shim install
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   ```
+
+5. Install the tools and services Sail ran for you, and start them. The
+   database keeps Sail's login, `sail` / `password`. They start again at
+   login.
+
+   ```bash
+   brew install mysql@8.4 redis mailpit composer node
+   routa db start mysql 8.4 --user sail --password password
+   routa redis start
+   routa mail start
+   ```
+
+Then in each project:
+
+6. In `.env`, point at this Mac instead of Sail's containers:
+   `DB_HOST=127.0.0.1`, `REDIS_HOST=127.0.0.1`, `MAIL_HOST=127.0.0.1`
+   (Mailpit's port stays 1025), and `APP_URL=https://<folder>.test`.
+7. Create the project's database, plus the `testing` database Sail made for
+   tests. Use your `DB_DATABASE` in place of `myapp`:
+
+   ```bash
+   $(brew --prefix mysql@8.4)/bin/mysql -h 127.0.0.1 -u sail -ppassword \
+     -e 'CREATE DATABASE IF NOT EXISTS myapp; CREATE DATABASE IF NOT EXISTS testing'
+   ```
+
+   Then load the dump from step 1, or run `php artisan migrate --seed`:
+
+   ```bash
+   $(brew --prefix mysql@8.4)/bin/mysql -h 127.0.0.1 -u sail -ppassword myapp < dump.sql
+   ```
+
+Everyday commands:
+
+| With Sail | With routa |
+| --- | --- |
+| `sail up` / `sail down` | Nothing; routa's services run all the time |
+| `sail artisan …` | `php artisan …` |
+| `sail composer …` | `composer …` |
+| `sail npm run dev` | `npm run dev`, or `routa dev` |
+| `sail test` | `php artisan test` |
+| `http://localhost` | `https://<folder>.test` |
 
 Known gaps in the beta: launchd has no limit on restarts, so a service that
 fails on every start keeps retrying (`routa doctor` reports it), and services
@@ -1260,6 +1327,10 @@ start in no fixed order.
 
 ## Troubleshooting
 
+- **The browser says routa has no site with that name:** routa answers every
+  `.test` name, and this page means no site claims this one. Run `routa
+  status` to see the names routa serves. To add one, run `routa link` in the
+  project's folder, or `routa track <folder>` for a folder of projects.
 - **A site does not resolve:** run `routa doctor`. Before cutover, query routa
   DNS directly with `routa query app.test`; system-wide `.test` routing only
   happens after `routa cutover`. `routa doctor` shows the DNS answer, expected

@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +75,7 @@ the docroot (Laravel public/, Astro dist/, etc). Use --root to override
 when the heuristic picks the wrong dir — e.g. for a vite build you might
 say --root dist, or for a custom layout --root web/public.`,
 	Args: cobra.MaximumNArgs(1),
-	RunE: func(_ *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
@@ -89,6 +91,16 @@ say --root dist, or for a custom layout --root web/public.`,
 		s, err := site.Load()
 		if err != nil {
 			return err
+		}
+		// With no name or docroot given, a folder of projects was most likely
+		// meant for track.
+		if len(args) == 0 && linkRoot == "" {
+			if projects := site.ProjectsInside(cwd); len(projects) >= 2 {
+				if trackInstead(cmd.InOrStdin(), cmd.ErrOrStderr(), cwd, name, projects, stdinIsTerminal()) {
+					site.AddParked(s, cwd, "")
+					return commitAndReload(s, fmt.Sprintf("tracking %s", cwd))
+				}
+			}
 		}
 		site.AddLink(s, site.Link{Name: name, Path: cwd, Root: linkRoot, Secure: true})
 		msg := fmt.Sprintf("linked %s → %s.test", cwd, name)
@@ -307,6 +319,55 @@ var secureCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(trackCmd, untrackCmd, linkCmd, unlinkCmd, aliasCmd, unaliasCmd, ignoreCmd, unignoreCmd, isolateCmd, secureCmd, proxyCmd)
+}
+
+// trackInstead explains that dir holds projects and, in a terminal, asks
+// whether to track it instead of linking it as one site. Elsewhere it links,
+// as before, and says how to track.
+func trackInstead(in io.Reader, out io.Writer, dir, name string, projects []string, interactive bool) bool {
+	shown := projects
+	if len(shown) > 3 {
+		shown = shown[:3]
+	}
+	list := strings.Join(shown, ", ")
+	if len(projects) > len(shown) {
+		list += ", …"
+	}
+	path := displayPath(dir)
+	fmt.Fprintf(out, "%s holds %d projects (%s).\n", path, len(projects), list)
+	fmt.Fprintf(out, "routa link serves %s itself as %s.test. routa track serves each project\n", path, name)
+	fmt.Fprintf(out, "inside it as <folder>.test, such as %s.test.\n", strings.ToLower(projects[0]))
+	if !interactive {
+		fmt.Fprintf(out, "Linking it as one site. To serve each project instead: routa unlink %s && routa track %s\n", name, path)
+		return false
+	}
+	fmt.Fprintf(out, "Track %s instead? [Y/n] ", path)
+	answer, _ := bufio.NewReader(in).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "", "y", "yes":
+		return true
+	}
+	return false
+}
+
+// displayPath shortens a path in the home folder to start with ~.
+func displayPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if rel, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+		return "~/" + rel
+	}
+	return path
+}
+
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 func resolveDir(args []string) (string, error) {
