@@ -9,6 +9,17 @@ priority, not commitment.
 
 ## Released
 
+### v1.19.0 — clearer first steps
+
+- **Unknown names explain themselves** — Caddy answers any `.test` name no
+  site claims with a page naming it and showing `routa link`, `routa track`
+  and `routa status`, using a certificate made on the spot. An ask check on
+  Caddy's own HTTP port limits those certificates to `.test` names. Before,
+  the browser showed ERR_SSL_PROTOCOL_ERROR.
+- **Link or track** — `routa link` in a folder whose subfolders are
+  projects asks whether to track it instead.
+- **Sail guide** — the README walks a Sail user through the whole move.
+
 ### v1.18.0 — one-step macOS setup
 
 - **One-step macOS setup** — `routa install` does the whole Mac setup with
