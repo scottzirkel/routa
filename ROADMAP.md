@@ -9,6 +9,12 @@ priority, not commitment.
 
 ## Released
 
+### v1.19.1 — Postgres from the AUR
+
+- **AUR Postgres** — `routa db start postgres <version>` finds the AUR's
+  versioned packages, such as `postgresql18`, which install to
+  `/opt/postgresql18`. Before, it failed with "no candidate binaries found".
+
 ### v1.19.0 — clearer first steps
 
 - **Unknown names explain themselves** — Caddy answers any `.test` name no
