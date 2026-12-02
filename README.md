@@ -1000,8 +1000,9 @@ which current distros no longer ship. When that client cannot start, routa
 links the system's ncurses 6 into the archive's own `lib/private` directory,
 which only that install uses, during `routa db install` or `routa db start`.
 For other engines, routa searches common versioned binary names and paths
-first (`postgres-16`, `/usr/lib/postgresql/16/bin/postgres`, `mariadbd-11.4`,
-and similar), then falls back to the unversioned binary only when its
+first (`postgres-16`, `/usr/lib/postgresql/16/bin/postgres`,
+`/opt/postgresql16/bin/postgres` from the AUR's versioned packages,
+`mariadbd-11.4`, and similar), then falls back to the unversioned binary only when its
 `--version` output matches the requested version. MySQL must resolve to an
 Oracle MySQL-compatible server; a MariaDB `mysqld` binary is rejected for
 `routa db ... mysql`.

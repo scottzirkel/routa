@@ -55,6 +55,16 @@ func TestFindPostgresBinaryWithUsesMatchingVersionedBinary(t *testing.T) {
 	}
 }
 
+func TestPostgresBinaryCandidatesIncludeAURVersionedPrefix(t *testing.T) {
+	want := "/opt/postgresql18/bin/postgres"
+	for _, candidate := range postgresBinaryCandidates("18.6") {
+		if candidate == want {
+			return
+		}
+	}
+	t.Fatalf("candidates for 18.6 do not include %s", want)
+}
+
 func TestFindMariaDBBinaryWithRejectsMismatchedUnversionedBinary(t *testing.T) {
 	lookPath := fakeLookPath(map[string]string{"mariadbd": "/usr/bin/mariadbd"})
 	output := fakeCommandOutput(map[string]string{"/usr/bin/mariadbd": "mariadbd  Ver 12.2.2-MariaDB"})
