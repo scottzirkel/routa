@@ -278,8 +278,8 @@ For Valet migration compatibility, `.valet-env.php` uses the same format when
 release and checks each download against the release's `SHA256SUMS`. A GitHub
 workflow builds them with [static-php-cli](https://github.com/crazywhalecc/static-php-cli),
 checks php.net every week, and publishes new patch releases as they come out.
-Today it builds PHP 8.5 for Linux, and 8.3, 8.4 and 8.5 for Apple Silicon
-Macs.
+Today it builds PHP 8.5 for Linux, and 8.4 and 8.5 for Apple Silicon Macs.
+Each build compiles in the newest OpenSSL 4 release.
 
 Both the CLI and PHP-FPM can load shared extensions, such as Xdebug, pcov, or
 one you build yourself. That needs three libraries from the system: glibc,
@@ -1240,7 +1240,7 @@ routa works the same way on a Mac, with these differences:
   few seconds. If Valet or Herd wrote its own `/etc/resolver/test`, install
   sets it aside and uninstall puts it back.
 - MySQL comes from Homebrew (`brew install mysql@8.4`), not routa's download.
-- PHP comes from routa's own Mac builds of 8.3, 8.4 and 8.5, with Xdebug and
+- PHP comes from routa's own Mac builds of 8.4 and 8.5, with Xdebug and
   pcov. They need nothing beyond macOS itself.
 
 ### Coming from Laravel Sail

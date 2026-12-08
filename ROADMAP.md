@@ -5,7 +5,14 @@ priority, not commitment.
 
 ## Pending release
 
-- None.
+- **OpenSSL 4 in PHP builds** — routa's PHP builds compile the newest
+  OpenSSL 4 release from source. Before, static-php-cli downloaded a
+  ready-made OpenSSL 3.6.2 from April 2026, and OpenSSL 3.6 no longer gets
+  fixes. libevent, which the event extension uses, is built from source too,
+  because the ready-made copy was compiled against OpenSSL 3. The build fails
+  if PHP or curl reports any other OpenSSL version.
+- **No more Mac PHP 8.3 builds** — the weekly run builds 8.4 and 8.5 for
+  Macs. The 8.3 builds already published stay installable.
 
 ## Released
 

@@ -40,7 +40,7 @@ env:
   LEGACY_XDEBUG_TAG: php-xdebug
   SCHEDULED_VERSIONS: "8.5"
   # Macs start with the versions co-workers' projects use today.
-  MAC_SCHEDULED_VERSIONS: "8.3 8.4 8.5"
+  MAC_SCHEDULED_VERSIONS: "8.4 8.5"
 
 jobs:
   plan:

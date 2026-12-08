@@ -15,6 +15,9 @@ set -euo pipefail
 #   scripts/build-php-artifacts.sh 8.5            # latest 8.5 patch, per php.net
 #   scripts/build-php-artifacts.sh 8.5.13 8.6.0   # exact patches
 #
+# Set ROUTA_PHP_OPENSSL_VERSION (such as 4.1.1) to build with an older OpenSSL
+# 4 release than the newest one.
+#
 # Writes to dist/, with <os> linux or darwin:
 #   php-<ver>-cli-<os>-<arch>.tar.gz     php
 #   php-<ver>-fpm-<os>-<arch>.tar.gz     php-fpm
@@ -70,6 +73,10 @@ spc_ref="${ROUTA_PHP_SPC_REF:-2.8.5}"
 # static-php-cli takes Xdebug's newest GitHub release, which can be an alpha
 # (3.6.0alpha1 in November 2026). Take PECL's stable release instead.
 xdebug_version="${ROUTA_PHP_XDEBUG_VERSION:-}"
+# static-php-cli 2.8.5 only knows OpenSSL 3, and with --prefer-pre-built it
+# downloads a ready-made 3.6.2 from April 2026. Build the newest stable OpenSSL
+# 4 from source instead. It needs PHP 8.4.28 or 8.5.13 or newer.
+openssl_version="${ROUTA_PHP_OPENSSL_VERSION:-}"
 
 IFS=',' read -r -a shared_exts <<< "$shared"
 
@@ -79,6 +86,41 @@ if [[ ",$shared," == *",xdebug,"* && -z "$xdebug_version" ]]; then
 		echo "could not read Xdebug's stable version from PECL" >&2
 		exit 1
 	fi
+fi
+
+# github_api reads a GitHub API path, signed in when a token is set, since
+# GitHub rate-limits anonymous calls.
+github_api() {
+	local -a auth=()
+	if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+		auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+	fi
+	curl -fsSL ${auth[@]+"${auth[@]}"} "https://api.github.com/$1"
+}
+
+if [[ -z "$openssl_version" ]]; then
+	openssl_version="$(github_api 'repos/openssl/openssl/releases?per_page=50' | jq -r '
+		[.[] | select((.prerelease or .draft) | not) | .tag_name
+			| capture("^openssl-(?<v>4\\.[0-9]+\\.[0-9]+)$").v]
+		| sort_by(split(".") | map(tonumber)) | last // empty')"
+	if [[ -z "$openssl_version" ]]; then
+		echo "could not find OpenSSL 4's newest release on GitHub" >&2
+		exit 1
+	fi
+fi
+if [[ ! "$openssl_version" =~ ^4\.[0-9]+\.[0-9]+$ ]]; then
+	echo "OpenSSL must be a 4.x release such as 4.1.1, not '$openssl_version'" >&2
+	exit 1
+fi
+
+# libevent, behind the event extension, links OpenSSL, and the ready-made copy
+# static-php-cli downloads was compiled against OpenSSL 3. Build it from source
+# too, from its newest stable release.
+libevent_url="$(github_api repos/libevent/libevent/releases/latest |
+	jq -r '[.assets[] | select(.name | test("^libevent-.*-stable\\.tar\\.gz$")) | .browser_download_url] | first // empty')"
+if [[ -z "$libevent_url" ]]; then
+	echo "could not find libevent's newest stable release" >&2
+	exit 1
 fi
 
 # resolve_version turns "8.5" into the newest 8.5 patch php.net has released.
@@ -127,7 +169,12 @@ fetch_spc() {
 # be empty). Run from inside a static-php-cli checkout.
 spc_build() {
 	local shared_list="$1" wanted="$extensions"
-	local -a pins=()
+	# A custom URL makes static-php-cli build that library from source, even
+	# with --prefer-pre-built.
+	local -a pins=(
+		--custom-url="openssl:https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz"
+		--custom-url="libevent:${libevent_url}"
+	)
 	if [[ -n "$shared_list" ]]; then
 		wanted="${extensions},${shared_list}"
 	fi
@@ -192,6 +239,12 @@ package_bins() {
 		echo "built php-fpm does not report PHP $version: ${got%%$'\n'*}" >&2
 		return 1
 	fi
+	# PHP and curl must both use the OpenSSL we built, not a ready-made one.
+	got="$(buildroot/bin/php -n -r 'echo OPENSSL_VERSION_TEXT, " / ", curl_version()["ssl_version"];')"
+	if [[ "$got" != "OpenSSL $openssl_version "*" / OpenSSL/$openssl_version" ]]; then
+		echo "built CLI does not use OpenSSL $openssl_version: $got" >&2
+		return 1
+	fi
 	tar -C buildroot/bin -czf "$dist/php-${version}-cli-${os}-${arch}.tar.gz" php
 	tar -C buildroot/bin -czf "$dist/php-${version}-fpm-${os}-${arch}.tar.gz" php-fpm
 	(
@@ -240,7 +293,7 @@ for spec in "$@"; do
 	fi
 	fetch_spc "$build_dir"
 
-	echo "building PHP $version (shared: ${shared:-none}) for $os/$arch"
+	echo "building PHP $version with OpenSSL $openssl_version (shared: ${shared:-none}) for $os/$arch"
 	(
 		cd "$build_dir"
 		if [[ -n "$shared" ]] && spc_build "$shared"; then
