@@ -15,8 +15,12 @@ priority, not commitment.
   SQLite goes from 3.45.2 to 3.55.0, ICU from 77.1 to 79.1, zlib from 1.3.2
   to 1.4, and libsodium from 1.0.20 to 1.0.22. The build fails if PHP reports
   a different SQLite or ICU version from the one it picked.
-- **No more Mac PHP 8.3 builds** — the weekly run builds 8.4 and 8.5 for
-  Macs. The 8.3 builds already published stay installable.
+- **Weekly Mac PHP builds paused** — the Mac build fails a readline check
+  since every library is compiled from source, so the weekly run builds
+  only Linux for now (see "Mac PHP builds with libraries from source"
+  below). The published Mac builds of 8.4.28 and 8.5.13, with OpenSSL 4,
+  stay installable. Mac builds no longer include 8.3; the 8.3 builds already
+  published stay installable too.
 
 ## Released
 
@@ -529,6 +533,41 @@ below).
     PHP with Xdebug, Redis, cutover, rollback, and uninstall on a macOS
     runner. Still to do: run the checklist on a real Mac, with and without
     Valet or Herd, before telling co-workers.
+- **Mac PHP builds with libraries from source** — since every library is
+  compiled from source, the Mac PHP build fails static-php-cli's readline
+  check: `php -a` says "Interactive shell (-a) requires the readline
+  extension", though readline is built in. On macOS, readline finds the
+  shell by looking up `php_cli_get_shell_callbacks` in the PHP binary with
+  `dlsym`, and that lookup comes back empty. Linux builds pass. The last
+  Mac build that passed, on 8 December 2026, used static-php-cli's
+  ready-made libraries, with the same runner image, flags, link command and
+  libedit. So a library compiled from source is the likely cause, most
+  likely ncurses. Weekly Mac builds are paused (`MAC_SCHEDULED_VERSIONS` is
+  empty) until this is fixed. To narrow it down on a Mac:
+  1. Build a PHP with only readline, every library from source:
+
+     ```
+     mkdir -p ~/spc-test && cd ~/spc-test
+     curl -fsSL https://github.com/crazywhalecc/static-php-cli/releases/download/2.8.5/spc-macos-aarch64.tar.gz | tar -xz spc
+     ./spc doctor --auto-fix
+     ./spc download --with-php=8.5.13 --for-extensions=readline
+     ./spc build readline --build-cli
+     printf 'exit\n' | buildroot/bin/php -a
+     ```
+
+  2. Delete `buildroot`, `source` and `downloads`, add `--prefer-pre-built`
+     to the `download` line, and run the last three lines again.
+  3. If only the first build fails, a library compiled from source is the
+     cause. Compare `nm -gU buildroot/bin/php | grep shell_callbacks` between
+     the two builds. If both fail, look elsewhere.
+  4. Once it is fixed, run `scripts/build-php-artifacts.sh 8.5` on the Mac,
+     put `8.4 8.5` back in `MAC_SCHEDULED_VERSIONS`, and run the
+     `php builds` workflow for darwin with rebuild on.
+
+  Also: after a failed build, `scripts/build-php-artifacts.sh` retries once
+  per shared extension. That cannot help when the failure is elsewhere, and
+  on the Mac it added 25 minutes. Retry only when a shared extension failed.
+
 ### P1 — Herd 2 parity
 
 - **Request profiler** — Herd 2 made its PHP profiler free. No longer blocked:

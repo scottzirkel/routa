@@ -39,8 +39,11 @@ env:
   # routa before v1.12 looks for Xdebug here; keep it in sync while it exists.
   LEGACY_XDEBUG_TAG: php-xdebug
   SCHEDULED_VERSIONS: "8.5"
-  # Macs start with the versions co-workers' projects use today.
-  MAC_SCHEDULED_VERSIONS: "8.4 8.5"
+  # Macs build 8.4 and 8.5, but the weekly Mac builds are paused: with every
+  # library compiled from source, the Mac build fails static-php-cli's
+  # readline check. See "Mac PHP builds with libraries from source" in
+  # ROADMAP.md. A manual run can still build for darwin.
+  MAC_SCHEDULED_VERSIONS: ""
 
 jobs:
   plan:
