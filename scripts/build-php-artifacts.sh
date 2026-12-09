@@ -60,7 +60,13 @@ case "$(uname -m)" in
 esac
 
 dist="${ROUTA_PHP_DIST:-$repo/dist}"
-work="${RUNNER_TEMP:-/tmp}/routa-php-build-${asset_arch}"
+# Each PHP version's build folder takes 4 to 5 GB. Outside CI, keep it in the
+# cache folder rather than /tmp, which many systems hold in RAM.
+if [[ -n "${RUNNER_TEMP:-}" ]]; then
+	work="$RUNNER_TEMP/routa-php-build-${asset_arch}"
+else
+	work="${XDG_CACHE_HOME:-$HOME/.cache}/routa-php-build/${asset_arch}"
+fi
 extensions="${ROUTA_PHP_EXTENSIONS:-$(tr -d '[:space:]' < scripts/php-extensions.txt)}"
 # Extensions static-php-cli can only build as shared objects. Each becomes its
 # own archive, and routa downloads them beside the PHP install.
