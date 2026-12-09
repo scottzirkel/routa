@@ -73,9 +73,17 @@ spc_ref="${ROUTA_PHP_SPC_REF:-2.8.5}"
 # static-php-cli takes Xdebug's newest GitHub release, which can be an alpha
 # (3.6.0alpha1 in November 2026). Take PECL's stable release instead.
 xdebug_version="${ROUTA_PHP_XDEBUG_VERSION:-}"
-# static-php-cli 2.8.5 only knows OpenSSL 3, and with --prefer-pre-built it
-# downloads a ready-made 3.6.2 from April 2026. Build the newest stable OpenSSL
-# 4 from source instead. It needs PHP 8.4.28 or 8.5.13 or newer.
+# Every library is compiled from source at its newest release. static-php-cli
+# can download ready-made libraries instead, but those stopped updating in
+# February 2026. static-php-cli 2.8.5 picks a few sources badly, so we pick
+# these ourselves:
+#   openssl   it only looks for OpenSSL 3. OpenSSL 4 needs PHP 8.4.28 or
+#             8.5.13 or newer.
+#   icu       it looks for -src.tgz, a name ICU stopped using in ICU 78.
+#   libevent  it takes 2.2.2-alpha, which GitHub does not mark as a
+#             pre-release.
+#   sqlite    it pins 3.45.2, from 2024.
+#   libaom    it builds the main branch, not a release.
 openssl_version="${ROUTA_PHP_OPENSSL_VERSION:-}"
 
 IFS=',' read -r -a shared_exts <<< "$shared"
@@ -98,30 +106,57 @@ github_api() {
 	curl -fsSL ${auth[@]+"${auth[@]}"} "https://api.github.com/$1"
 }
 
-if [[ -z "$openssl_version" ]]; then
-	openssl_version="$(github_api 'repos/openssl/openssl/releases?per_page=50' | jq -r '
-		[.[] | select((.prerelease or .draft) | not) | .tag_name
-			| capture("^openssl-(?<v>4\\.[0-9]+\\.[0-9]+)$").v]
-		| sort_by(split(".") | map(tonumber)) | last // empty')"
-	if [[ -z "$openssl_version" ]]; then
-		echo "could not find OpenSSL 4's newest release on GitHub" >&2
+# newest_release prints "<version> <url>" for the newest stable release of
+# GitHub repo $1. $2 matches the release's tag and captures its version as
+# (?<v>...); $3 matches the name of the file to download.
+newest_release() {
+	local repo="$1" tag="$2" file="$3" found
+	found="$(github_api "repos/${repo}/releases?per_page=100" | jq -r --arg tag "$tag" --arg file "$file" '
+		[.[] | select((.prerelease or .draft) | not)
+			| (.tag_name | capture($tag).v) as $v
+			| {v: $v, url: ([.assets[] | select(.name | test($file)) | .browser_download_url] | first)}
+			| select(.url != null)]
+		| sort_by(.v | split(".") | map(tonumber)) | last // empty | "\(.v) \(.url)"')"
+	if [[ -z "$found" ]]; then
+		echo "could not find the newest release of ${repo} on GitHub" >&2
+		return 1
+	fi
+	echo "$found"
+}
+
+if [[ -n "$openssl_version" ]]; then
+	if [[ ! "$openssl_version" =~ ^4\.[0-9]+\.[0-9]+$ ]]; then
+		echo "OpenSSL must be a 4.x release such as 4.1.1, not '$openssl_version'" >&2
 		exit 1
 	fi
+	openssl_url="https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz"
+else
+	read -r openssl_version openssl_url < <(newest_release openssl/openssl \
+		'^openssl-(?<v>4\.[0-9]+\.[0-9]+)$' '^openssl-4\.[0-9]+\.[0-9]+\.tar\.gz$') || exit 1
 fi
-if [[ ! "$openssl_version" =~ ^4\.[0-9]+\.[0-9]+$ ]]; then
-	echo "OpenSSL must be a 4.x release such as 4.1.1, not '$openssl_version'" >&2
+read -r icu_version icu_url < <(newest_release unicode-org/icu \
+	'^release-(?<v>[0-9]+\.[0-9]+)$' '^icu4c-.*-sources?\.tgz$') || exit 1
+read -r libevent_version libevent_url < <(newest_release libevent/libevent \
+	'^release-(?<v>[0-9]+\.[0-9]+\.[0-9]+)-stable$' '^libevent-.*-stable\.tar\.gz$') || exit 1
+
+# sqlite.org's download page lists each product on a line such as
+# PRODUCT,3.55.0,2026/sqlite-autoconf-3550000.tar.gz,...
+sqlite_product="$(curl -fsSL https://www.sqlite.org/download.html |
+	grep -m1 -oE '^PRODUCT,[0-9.]+,[0-9]{4}/sqlite-autoconf-[0-9]+\.tar\.gz' || true)"
+sqlite_version="$(cut -d, -f2 <<< "$sqlite_product")"
+sqlite_path="$(cut -d, -f3 <<< "$sqlite_product")"
+if [[ -z "$sqlite_version" || -z "$sqlite_path" ]]; then
+	echo "could not find SQLite's newest release on sqlite.org" >&2
 	exit 1
 fi
 
-# libevent, behind the event extension, links OpenSSL, and the ready-made copy
-# static-php-cli downloads was compiled against OpenSSL 3. Build it from source
-# too, from its newest stable release.
-libevent_url="$(github_api repos/libevent/libevent/releases/latest |
-	jq -r '[.assets[] | select(.name | test("^libevent-.*-stable\\.tar\\.gz$")) | .browser_download_url] | first // empty')"
-if [[ -z "$libevent_url" ]]; then
-	echo "could not find libevent's newest stable release" >&2
+libaom_tag="$(git ls-remote --tags --refs https://aomedia.googlesource.com/aom |
+	grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+if [[ -z "$libaom_tag" ]]; then
+	echo "could not find libaom's newest release" >&2
 	exit 1
 fi
+libaom_tag="v$libaom_tag"
 
 # resolve_version turns "8.5" into the newest 8.5 patch php.net has released.
 resolve_version() {
@@ -169,11 +204,12 @@ fetch_spc() {
 # be empty). Run from inside a static-php-cli checkout.
 spc_build() {
 	local shared_list="$1" wanted="$extensions"
-	# A custom URL makes static-php-cli build that library from source, even
-	# with --prefer-pre-built.
 	local -a pins=(
-		--custom-url="openssl:https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz"
+		--custom-url="openssl:${openssl_url}"
+		--custom-url="icu:${icu_url}"
 		--custom-url="libevent:${libevent_url}"
+		--custom-url="sqlite:https://www.sqlite.org/${sqlite_path}"
+		--custom-git="libaom:${libaom_tag}:https://aomedia.googlesource.com/aom"
 	)
 	if [[ -n "$shared_list" ]]; then
 		wanted="${extensions},${shared_list}"
@@ -181,9 +217,14 @@ spc_build() {
 	if [[ ",$shared_list," == *",xdebug,"* ]]; then
 		pins+=(--custom-url="xdebug:https://pecl.php.net/get/xdebug-${xdebug_version}.tgz")
 	fi
+	# Our patches go in source/, one of the folders static-php-cli's Docker
+	# container can see on Linux.
+	mkdir -p source
+	cp "$repo/scripts/spc-patches.php" source/routa-spc-patches.php
 	# ${pins[@]+...} keeps an empty array from tripping set -u in macOS's bash 3.2.
-	"$spc" download --with-php="$version" --for-extensions="$wanted" ${pins[@]+"${pins[@]}"} --prefer-pre-built --retry=2 &&
-		"$spc" build "$extensions" --build-cli --build-fpm ${shared_list:+--build-shared="$shared_list"} --debug
+	"$spc" download --with-php="$version" --for-extensions="$wanted" ${pins[@]+"${pins[@]}"} --retry=2 &&
+		"$spc" build "$extensions" --build-cli --build-fpm ${shared_list:+--build-shared="$shared_list"} \
+			--with-added-patch=source/routa-spc-patches.php --debug
 }
 
 # check_linkage fails when a binary could not load shared extensions or needs
@@ -218,10 +259,22 @@ sha256() {
 	fi
 }
 
+# log_library_versions lists the version of each library in the build, from
+# its pkg-config file. Most libraries come from their newest release, so this
+# shows what changed when a build breaks or behaves differently.
+log_library_versions() {
+	echo "libraries in PHP $version for $os/$arch:"
+	awk '/^Version:/ && $2 !~ /\$/ {
+		name = FILENAME; sub(/.*\//, "", name); sub(/\.pc$/, "", name)
+		printf "  %-28s %s\n", name, $2
+	}' buildroot/lib/pkgconfig/*.pc || true
+}
+
 # package_bins checks the two binaries before archiving them, so a build that
 # came out wrong never reaches a release.
 package_bins() {
 	local bin got
+	log_library_versions
 	for bin in php php-fpm; do
 		if [[ ! -x "buildroot/bin/$bin" ]]; then
 			echo "build produced no buildroot/bin/$bin" >&2
@@ -239,10 +292,20 @@ package_bins() {
 		echo "built php-fpm does not report PHP $version: ${got%%$'\n'*}" >&2
 		return 1
 	fi
-	# PHP and curl must both use the OpenSSL we built, not a ready-made one.
+	# PHP must use the libraries we picked. curl must use the same OpenSSL.
 	got="$(buildroot/bin/php -n -r 'echo OPENSSL_VERSION_TEXT, " / ", curl_version()["ssl_version"];')"
 	if [[ "$got" != "OpenSSL $openssl_version "*" / OpenSSL/$openssl_version" ]]; then
 		echo "built CLI does not use OpenSSL $openssl_version: $got" >&2
+		return 1
+	fi
+	got="$(buildroot/bin/php -n -r 'echo SQLite3::version()["versionString"];')"
+	if [[ "$got" != "$sqlite_version" ]]; then
+		echo "built CLI uses SQLite $got, expected $sqlite_version" >&2
+		return 1
+	fi
+	got="$(buildroot/bin/php -n -r 'echo INTL_ICU_VERSION;')"
+	if [[ "$got" != "$icu_version" ]]; then
+		echo "built CLI uses ICU $got, expected $icu_version" >&2
 		return 1
 	fi
 	tar -C buildroot/bin -czf "$dist/php-${version}-cli-${os}-${arch}.tar.gz" php
@@ -293,7 +356,7 @@ for spec in "$@"; do
 	fi
 	fetch_spc "$build_dir"
 
-	echo "building PHP $version with OpenSSL $openssl_version (shared: ${shared:-none}) for $os/$arch"
+	echo "building PHP $version with OpenSSL $openssl_version, ICU $icu_version, libevent $libevent_version, SQLite $sqlite_version and libaom $libaom_tag (shared: ${shared:-none}) for $os/$arch"
 	(
 		cd "$build_dir"
 		if [[ -n "$shared" ]] && spc_build "$shared"; then

@@ -279,7 +279,8 @@ release and checks each download against the release's `SHA256SUMS`. A GitHub
 workflow builds them with [static-php-cli](https://github.com/crazywhalecc/static-php-cli),
 checks php.net every week, and publishes new patch releases as they come out.
 Today it builds PHP 8.5 for Linux, and 8.4 and 8.5 for Apple Silicon Macs.
-Each build compiles in the newest OpenSSL 4 release.
+Every library in a build is compiled from source at its newest release,
+including OpenSSL 4.
 
 Both the CLI and PHP-FPM can load shared extensions, such as Xdebug, pcov, or
 one you build yourself. That needs three libraries from the system: glibc,

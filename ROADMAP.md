@@ -8,9 +8,13 @@ priority, not commitment.
 - **OpenSSL 4 in PHP builds** — routa's PHP builds compile the newest
   OpenSSL 4 release from source. Before, static-php-cli downloaded a
   ready-made OpenSSL 3.6.2 from April 2026, and OpenSSL 3.6 no longer gets
-  fixes. libevent, which the event extension uses, is built from source too,
-  because the ready-made copy was compiled against OpenSSL 3. The build fails
-  if PHP or curl reports any other OpenSSL version.
+  fixes. The build fails if PHP or curl reports any other OpenSSL version.
+- **Newest libraries in PHP builds** — every library in routa's PHP builds
+  is compiled from source at its newest release. Before, 18 of them came
+  ready-made from static-php-cli and had stopped updating in February 2026.
+  SQLite goes from 3.45.2 to 3.55.0, ICU from 77.1 to 79.1, zlib from 1.3.2
+  to 1.4, and libsodium from 1.0.20 to 1.0.22. The build fails if PHP reports
+  a different SQLite or ICU version from the one it picked.
 - **No more Mac PHP 8.3 builds** — the weekly run builds 8.4 and 8.5 for
   Macs. The 8.3 builds already published stay installable.
 
